@@ -1,4 +1,5 @@
 //! Shared SlimCore endpoint contracts and protocol.
+pub mod avsync;
 pub mod endpoint;
 pub mod identity;
 #[cfg(feature = "ironrdp")]
