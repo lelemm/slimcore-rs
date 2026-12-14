@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "artifacts": {
+    "avd-plugin": {
+      "filename": "MsTeamsPluginAvd.dll",
+      "file_version": "2026.42.01.9",
+      "sha256": "370a59efe39c45d61bc0fb99ca02eaa1695b55fcd5438b1317fb699609354d74",
+      "exports": ["VirtualChannelGetInstance"],
+      "literals": [
+        {"text": "com.microsoft.rdc.dvc.cpc.1", "inspect_unique_function": true},
+        {"text": "{\"contentType\":\"scpie\",\"messageName\":\"VMHello\"", "inspect_unique_function": true},
+        {"text": "VMHello", "inspect_unique_function": true},
+        {"text": "ClientHello", "inspect_unique_function": true},
+        {"text": "Pong", "inspect_unique_function": true}
+      ]
+    },
+    "windows-host": {
+      "filename": "MsTeamsVdi.exe",
+      "file_version": "2026.47.01.10",
+      "package_version": "2026.47.1.11",
+      "sha256": "1d914c5dc67b2b2edae4bf44b6379da5e1f14337b2ae8676d0d0becd386ae7fc",
+      "exports": [],
+      "literals": [
+        {"text": "SlimCoreVdi.dll", "inspect_unique_function": true},
+        {"text": "SlimCoreStartEx", "inspect_unique_function": true},
+        {"text": "ncalrpc"}
+      ]
+    },
+    "engine": {
+      "filename": "SlimCoreVdi.dll",
+      "file_version": "2026.47.01.10",
+      "package_version": "2026.47.1.11",
+      "sha256": "ccc26cccfb598b581066b7c6b8bbefb866ce1bc709c329d125bb4363c48b1230",
+      "exports": ["SlimCoreStartEx", "SlimCoreStop", "SlimCoreGetVersion", "SlimCoreGetNodeId"],
+      "literals": [
+        {"text": "host_services::IScreenCaptureService_1"},
+        {"text": "host_services::IWindowContentProtectionProvider_1"},
+        {"text": "EngineSelectAudioDevices", "inspect_unique_function": true},
+        {"text": "VideoDeviceListenerCreate", "inspect_unique_function": true}
+      ]
+    }
+  }
+}

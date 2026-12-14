@@ -1,0 +1,35 @@
+# Comparing a new SlimCore release
+
+`slimcore-baseline.json` pins the independently versioned AVD plug-in, host and engine. Keep originals and raw captures under the ignored `.inputs/` directory. Record package and file versions separately. Publish only curated observations, hashes and synthetic fixtures without machine or account data.
+
+## Reproduce the static baseline
+
+Use the same Zword build for both inputs. The initial baseline was verified with 0.2.2 (`026c080ccff0`). The profiles use export names and literal references, which can locate a function after its address moves.
+
+```sh
+mkdir -p .inputs/upgrades
+python3 tools/slimcore_snapshot.py snapshot engine .inputs/baseline/SlimCoreVdi.dll \
+  --store .inputs/upgrades/baseline-store > .inputs/upgrades/baseline.json
+python3 tools/slimcore_snapshot.py snapshot engine .inputs/candidate/SlimCoreVdi.dll \
+  --store .inputs/upgrades/candidate-store > .inputs/upgrades/candidate.json
+python3 tools/slimcore_snapshot.py compare .inputs/upgrades/baseline.json \
+  .inputs/upgrades/candidate.json
+```
+
+Repeat with the `avd-plugin` and `windows-host` profiles when those inputs change. The snapshots record file SHA-256, Zword version, evidence IDs, export locations, exact strings and related functions. Where a string has one resolved function, the scanner includes the JSON paths observed in its pseudocode. Treat absent or partial observations as a reason to inspect the original instructions and coverage. Addresses and pseudocode fingerprints can move without an ABI or protocol change.
+
+## Review in this order
+
+| Boundary | Original reference | Check |
+| --- | --- | --- |
+| DVC and COM | AVD plug-in `VirtualChannelGetInstance`, `CreateListener` caller at `0x180004120` | Listener name, callback lifetime, receive/write framing and close. |
+| Control envelope | AVD plug-in dispatcher at `0x1800168e0`, `VMHello` parser at `0x180060500`, `ClientHello` serializer at `0x18005efc0` | Exact tag spelling, field types and omission conditions, correlation IDs, timeouts and transitions. |
+| Heartbeat | AVD plug-in `Ping` parser path at `0x1800617f8`, dispatcher at `0x18001677c`, `Pong` serializer at `0x18005fcc0` | Signed timestamp echo, state transitions, shutdown behavior. |
+| Host ABI | Host loader at `0x140002d8c`, engine exports in the pinned manifest | Required symbols, structure-size checks, output ownership, version and call boundary. |
+| Platform services | Engine references to `IScreenCaptureService_1`, `IWindowContentProtectionProvider_1` and audio/video entry points | Resource lifecycle, capability gating and service compatibility. |
+
+The addresses apply to the files in the pinned manifest. For a candidate, use the string or export of the relevant baseline probe and verify its new call sites in REA or Zword. Update an implementation and its evidence/test together. Preserve test cases for still-supported release families. Before claiming compatibility, verify real Teams DVC traffic and an optimized call on the applicable endpoint using sanitized results.
+
+## Initial comparison
+
+The workflow was exercised on Windows engine framework packages `2026.42.1.17` and `2026.47.1.11` on Linux. It reported `SlimCoreStartEx` moving from `0x180347010` to `0x18036d930`. All four scoped engine exports were found in both. An identical-input comparison reported no changes. This is evidence that the upgrade probe works on distinct builds. It leaves call interoperability to the runtime test.
