@@ -64,12 +64,14 @@ impl Port {
         // Bound latency and memory if the consumer stops reading. Never block the loop.
         match self {
             Self::Input(queue) => {
-                if size % 2 != 0 {
+                if !size.is_multiple_of(2) {
                     return Err("partial microphone sample".into());
                 }
                 let samples = bytes
-                    .chunks_exact(2)
-                    .map(|s| i16::from_le_bytes([s[0], s[1]]))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|s| i16::from_le_bytes(*s))
                     .collect();
                 let _ = queue.try_send(samples);
             }
@@ -267,7 +269,7 @@ fn playback_frames(capacity: usize, requested: u64) -> usize {
 
 fn render(out: &mut [u8], queue: &Receiver<Vec<i16>>, pending: &mut std::vec::IntoIter<i16>) {
     out.fill(0);
-    for pair in out.chunks_exact_mut(2) {
+    for pair in out.as_chunks_mut::<2>().0 {
         if pending.len() == 0 {
             let Ok(samples) = queue.try_recv() else {
                 break;

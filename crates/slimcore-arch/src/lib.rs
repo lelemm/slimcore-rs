@@ -103,7 +103,7 @@ impl Speaker for Playback {
         SPEAKER
     }
     fn write(&mut self, samples: &[i16]) -> MediaResult<()> {
-        if samples.len() % 2 != 0 {
+        if !samples.len().is_multiple_of(2) {
             return Err("partial stereo frame".into());
         }
         for block in samples.chunks(960) {
