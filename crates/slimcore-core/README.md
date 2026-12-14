@@ -1,0 +1,25 @@
+# SlimCore AVD portable endpoint
+
+`protocol` decodes complete control messages. `endpoint::Endpoint` owns one DVC opening and dispatches opaque bytes to an injected `Engine` after startup. A new hello replaces any previous operation. The factory must give each operation its own result queue and cancel work on drop. Reusing the numeric channel ID and request ID then cannot deliver an earlier completion. Media device access alone does not establish engine readiness.
+
+Enable `ironrdp` with Rust 1.94 or newer for the adapter. The published `ironrdp-dvc = 0.10.0` exposes the factory, reassembly, close hook and channel lookup used by the reference probe, and checks channel IDs when constructing asynchronous batches. This keeps the portable build independent of a Git checkout.
+
+```rust
+use ironrdp_dvc::DrdynvcClient;
+use slimcore_core::{endpoint::{Endpoint, Engine}, ironrdp::register, protocol::VmHello};
+
+fn attach(
+    client: DrdynvcClient,
+    launch: fn(u32, VmHello) -> Box<dyn Engine>,
+) -> DrdynvcClient {
+    register(client, move || Endpoint::new(launch))
+}
+```
+
+The engine factory receives the opening's channel ID for wakeups. On the session thread, call `ironrdp::poll::<Endpoint>(&mut client, id)` when a completion or engine output becomes available. Send returned batches through the session's current route before processing any close or reopen. Drain until `None`, rescheduling if a fairness budget is exhausted. The processor also returns one queued reply synchronously per input. A platform wrapper implementing `ChannelEndpoint` can use the same adapter with its own concrete type.
+
+## Verification limits
+
+Run `cargo test -p slimcore-core --locked --all-features`. The pre-hello Pong test uses a native plugin observation with synthetic input. The remaining fixtures use invented identities and capability values to exercise recovered field shapes and omission rules. The DVC test runs the IronRDP client locally with an in-memory test engine. It covers interleaving, fragmentation in both directions, cancellation and routing.
+
+The engine supplies the negotiated version, platform, vendor, capabilities and identity. Its connection predicate determines Pong states 2 and 3. Peer-specific values, startup error replies, timeout policy and the exact predicate still need verification. A load failure returns a local error and clears the operation. The separate `pie` reader models the engine's internal prefix checks. The mapping between those records and the DVC, call signaling and media interoperability still require a compatible engine and a live Teams/AVD session.

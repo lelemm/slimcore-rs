@@ -1,6 +1,6 @@
 //! Transport boundary shared by native and portable endpoints.
 
-/// AVD SlimCore dynamic virtual channel listener.
+/// AVD SlimCore listener registered by MsTeamsPluginAvd.dll at 0x180004120.
 pub const CHANNEL_NAME: &str = "com.microsoft.rdc.dvc.cpc.1";
 
 /// A complete message emitted by an endpoint for one open channel.

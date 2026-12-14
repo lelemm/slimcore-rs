@@ -4,3 +4,16 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 publish = false
+
+[features]
+# The 0.10 DVC factory, close hook and per-ID batch API require Rust 1.94.
+ironrdp = ["dep:ironrdp-core", "dep:ironrdp-dvc", "dep:ironrdp-pdu", "dep:ironrdp-svc"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+thiserror = "2"
+ironrdp-core = { version = "=0.3.1", optional = true }
+ironrdp-dvc = { version = "=0.10.0", optional = true }
+ironrdp-pdu = { version = "=0.11.0", optional = true }
+ironrdp-svc = { version = "=0.10.0", optional = true }
