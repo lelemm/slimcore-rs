@@ -208,3 +208,22 @@ fn opus_transport_writes_offered_pt() -> slimcore_core::media::MediaResult<()> {
     assert_eq!(packets, 1);
     Ok(())
 }
+
+#[test]
+fn opus_minimum_duration_does_not_imply_ten_ms_packets() {
+    // RtmMediaManager example at file offsets 18e5f2 through 18e7af.
+    // This checks the port's restrictions, not a service negotiation.
+    let example = Offer {
+        payload_type: 102,
+        encoding: "opus",
+        fmtp: "useinbandfec=1; minptime=10",
+        ptime_ms: Some(20),
+        ..AUDIO
+    };
+    assert_eq!(select_audio(&[example]), Err(NoCommonCodec));
+    let local = Offer {
+        ptime_ms: Some(10),
+        ..example
+    };
+    assert_eq!(select_audio(&[local]), Ok(102));
+}

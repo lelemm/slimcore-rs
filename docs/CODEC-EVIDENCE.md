@@ -118,3 +118,38 @@ and fps from [Teams telemetry](https://learn.microsoft.com/en-us/microsoftteams/
 Record unavailable fields as unknown. A default-client call does not test
 a restricted offer. That requires a separate controlled interoperability
 test. Component identification implies no grant of redistribution rights.
+
+## Can an endpoint omit SATIN?
+
+On the RtmMediaManager build above, Zword 0.2.2 shows the following paths.
+
+- At 0x18015309c a collection starts with OPUS. The function pairs
+  SATINFullband and Satin with Server_EnableSatinFB and Server_EnableSatin.
+  It queries MsrtcServerEcsSettings and appends names when enabled. The
+  caller at 0x180151f44 invokes this path at 0x1801520d6.
+- Stream initialization at 0x1800c7234 calls GetOpusEnabled at 0x1800e8fa0.
+  The SDP writer at 0x180026638 builds RTP mappings from format parameters
+  and calls the format-specific generator at 0x180028bc4.
+- The data flow from that collection to the actual offer remains unproven.
+  No viewer API for controlling the service flags was established. An Opus
+  entry does not establish a fallback order or guarantee service acceptance.
+
+The port currently accepts only 10 ms Opus. The separate 18e5f2 example
+combines minptime=10 with ptime=20. The local selector rejects that effective
+duration. Test this distinction with the following command.
+
+```sh
+cargo test --locked -p slimcore-core --test codecs opus_minimum_duration
+```
+
+For an interoperability test, use a test endpoint with supported control of
+its own offer and answer, working service signaling and authenticated media
+on the viewer. Keep Cloud PC processing and RDP audio fallback out of the
+measurement. Compare an unrestricted baseline with SATIN variants omitted,
+then Opus alone. Test SILK and G.722 separately only with working local
+codecs. Preserve auxiliary formats where required. Run both directions in
+1:1 calls and meetings. Confirm optimization, the actual offered codecs,
+answer, packet duration and sustained two-way speech. Record aggregate
+results only. Distinguish local rejection, no common codec, media transport
+failure and loss of optimization. A 10 ms constraint failure cannot prove
+that SATIN is mandatory.
