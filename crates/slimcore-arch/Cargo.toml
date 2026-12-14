@@ -6,12 +6,15 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+pipewire-v0_3_49 = ["pipewire/v0_3_49"]
+
 [dependencies]
 slimcore-core.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 serde_json = "1"
-pipewire = { version = "0.10.1", features = ["v1_0_0"] }
+pipewire = { version = "0.10.1", features = ["v0_3_45"] }
 
 [dev-dependencies]
 slimcore-core = { workspace = true, features = ["voice", "video"] }
