@@ -81,11 +81,37 @@ fn parameters(fmtp: &str) -> Option<BTreeMap<String, &str>> {
 /// uses a two-channel RTP mapping even for mono. The caller must negotiate
 /// 10 ms in the answer and enforce it on receive if the offer omits ptime.
 pub fn select_audio(offers: &[Offer<'_>]) -> Result<u8, CodecError> {
+    select_audio_for(offers, PacketTime::Ms10)
+}
+
+/// Fixed Opus packet duration for both directions of a negotiated stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PacketTime {
+    Ms10,
+    Ms20,
+}
+
+impl PacketTime {
+    pub const fn millis(self) -> u16 {
+        match self {
+            Self::Ms10 => 10,
+            Self::Ms20 => 20,
+        }
+    }
+
+    pub const fn samples(self) -> usize {
+        self.millis() as usize * 48
+    }
+}
+
+/// The caller must confirm the selected duration in the answer.
+pub fn select_audio_for(offers: &[Offer<'_>], duration: PacketTime) -> Result<u8, CodecError> {
+    let ms = duration.millis();
     select(offers, |o| {
         o.encoding.eq_ignore_ascii_case("opus")
             && o.clock_rate == 48_000
             && o.channels == 2
-            && matches!(o.ptime_ms, None | Some(10))
+            && o.ptime_ms.is_none_or(|n| n == ms)
             && parameters(o.fmtp).is_some_and(|params| {
                 params.into_iter().all(|(key, value)| match key.as_str() {
                     "stereo" | "sprop-stereo" | "cbr" | "usedtx" => value == "0",
@@ -93,11 +119,11 @@ pub fn select_audio(offers: &[Offer<'_>]) -> Result<u8, CodecError> {
                     "useinbandfec" => matches!(value, "0" | "1"),
                     "minptime" | "maxptime" => {
                         value.bytes().all(|b| b.is_ascii_digit())
-                            && value.parse::<u16>().is_ok_and(|ms| {
+                            && value.parse::<u16>().is_ok_and(|limit| {
                                 if key == "minptime" {
-                                    (1..=10).contains(&ms)
+                                    (1..=ms).contains(&limit)
                                 } else {
-                                    ms >= 10
+                                    limit >= ms
                                 }
                             })
                     }

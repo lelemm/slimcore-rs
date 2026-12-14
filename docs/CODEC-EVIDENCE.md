@@ -134,9 +134,9 @@ On the RtmMediaManager build above, Zword 0.2.2 shows the following paths.
   No viewer API for controlling the service flags was established. An Opus
   entry does not establish a fallback order or guarantee service acceptance.
 
-The port currently accepts only 10 ms Opus. The separate 18e5f2 example
-combines minptime=10 with ptime=20. The local selector rejects that effective
-duration. Test this distinction with the following command.
+The 18e5f2 example combines minptime=10 with ptime=20. The default
+10 ms selector rejects that duration. Explicit selection with
+`select_audio_for(offers, PacketTime::Ms20)` accepts it. Test this distinction with the following command.
 
 ```sh
 cargo test --locked -p slimcore-core --test codecs opus_minimum_duration

@@ -1,9 +1,12 @@
-//! Portable RTP profile for the local 10 ms Opus pipeline. Each frame slot
-//! consumes one sequence number and 480 clock ticks, including local losses.
+//! Portable RTP profile for the local 10 or 20 ms Opus pipeline. Each frame slot
+//! consumes one sequence number and 480 or 960 clock ticks, including local losses.
 //! Only fixed RTP headers are supported. Negotiation, keys, socket ownership
 //! and scheduling stay with the caller. Keep media separate from PIE/DVC.
 //! This experimental profile has no verified Teams wire compatibility.
-use super::{FRAME, MAX_BYTES, MONO, Packet, WINDOW};
+#[cfg(test)]
+use super::FRAME;
+use super::{MAX_BYTES, MONO, Packet, WINDOW};
+use crate::codecs::PacketTime;
 use crate::media::MediaResult;
 use std::time::Duration;
 
@@ -60,6 +63,7 @@ struct Head {
 
 pub struct RtpTransport<P> {
     config: RtpConfig,
+    duration: PacketTime,
     protection: P,
     last_sent: Option<u64>,
     head: Option<Head>,
@@ -67,12 +71,12 @@ pub struct RtpTransport<P> {
     stats: NetworkStats,
 }
 
-fn validate(payload: &[u8]) -> MediaResult<()> {
+fn validate(payload: &[u8], duration: PacketTime) -> MediaResult<()> {
     if payload.is_empty()
         || payload.len() > MAX_BYTES
-        || opus::packet::get_nb_samples(payload, MONO.sample_rate)? != FRAME
+        || opus::packet::get_nb_samples(payload, MONO.sample_rate)? != duration.samples()
     {
-        return Err("expected 10 ms of Opus".into());
+        return Err("unexpected Opus packet duration".into());
     }
     opus::packet::parse(payload)?;
     Ok(())
@@ -80,11 +84,24 @@ fn validate(payload: &[u8]) -> MediaResult<()> {
 
 impl<P: PacketProtection> RtpTransport<P> {
     pub fn new(config: RtpConfig, protection: P) -> MediaResult<Self> {
+        Self::with_duration(config, protection, PacketTime::Ms10)
+    }
+
+    pub fn packet_time(&self) -> PacketTime {
+        self.duration
+    }
+
+    pub fn with_duration(
+        config: RtpConfig,
+        protection: P,
+        duration: PacketTime,
+    ) -> MediaResult<Self> {
         if !(96..=127).contains(&config.payload_type) {
             return Err("expected a dynamic RTP payload type".into());
         }
         Ok(Self {
             config,
+            duration,
             protection,
             last_sent: None,
             head: None,
@@ -100,7 +117,7 @@ impl<P: PacketProtection> RtpTransport<P> {
     /// Produce one protected datagram for the caller's media socket.
     /// Indices must increase even if protection or socket writes fail.
     pub fn send(&mut self, packet: Packet) -> MediaResult<Vec<u8>> {
-        validate(&packet.bytes)?;
+        validate(&packet.bytes, self.duration)?;
         if let Some(last) = self.last_sent
             && (packet.index <= last || packet.index - last > i16::MAX as u64)
         {
@@ -110,7 +127,7 @@ impl<P: PacketProtection> RtpTransport<P> {
         let seq = config.sequence.wrapping_add(packet.index as u16);
         let ts = config
             .timestamp
-            .wrapping_add((packet.index as u32).wrapping_mul(FRAME as u32));
+            .wrapping_add((packet.index as u32).wrapping_mul(self.duration.samples() as u32));
         let len = HEADER + packet.bytes.len();
         let mut bytes = vec![0; MAX_DATAGRAM];
         bytes[0] = 0x80;
@@ -157,7 +174,7 @@ impl<P: PacketProtection> RtpTransport<P> {
         let sequence = u16::from_be_bytes([bytes[2], bytes[3]]);
         let timestamp = u32::from_be_bytes(bytes[4..8].try_into().unwrap());
         let payload = &bytes[HEADER..len];
-        validate(payload)?;
+        validate(payload, self.duration)?;
         if self.last_arrival.is_some_and(|(last, _)| arrival < last) {
             return Err("arrival clock moved backwards".into());
         }
@@ -194,7 +211,7 @@ impl<P: PacketProtection> RtpTransport<P> {
             || timestamp
                 != head
                     .timestamp
-                    .wrapping_add_signed(i32::from(delta) * FRAME as i32)
+                    .wrapping_add_signed(i32::from(delta) * self.duration.samples() as i32)
         {
             return Err("inconsistent RTP timeline".into());
         }

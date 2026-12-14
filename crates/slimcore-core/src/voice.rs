@@ -1,8 +1,10 @@
 //! One pair of mono Opus streams per call, owned by the media worker.
-//! The sequence is a local, extended 10 ms frame index. Transport framing,
+//! The sequence is a local, extended packet index. Transport framing,
 //! negotiation and authentication belong to the caller.
 pub mod call;
 pub mod network;
+pub mod opening;
+use crate::codecs::PacketTime;
 use crate::media::{AudioFormat, MediaResult, Microphone, Speaker};
 use opus::{Application, Channels, Decoder, Encoder};
 use std::{collections::BTreeMap, time::Duration};
@@ -22,16 +24,20 @@ pub struct Packet {
 
 pub struct Uplink {
     encoder: Encoder,
-    pending: [i16; FRAME],
+    pending: Vec<i16>,
     used: usize,
     index: u64,
 }
 
 impl Uplink {
     pub fn new() -> MediaResult<Self> {
+        Self::with_duration(PacketTime::Ms10)
+    }
+
+    pub fn with_duration(duration: PacketTime) -> MediaResult<Self> {
         Ok(Self {
             encoder: Encoder::new(MONO.sample_rate, Channels::Mono, Application::Voip)?,
-            pending: [0; FRAME],
+            pending: vec![0; duration.samples()],
             used: 0,
             index: 0,
         })
@@ -60,11 +66,11 @@ impl Uplink {
         mut send: impl FnMut(Packet) -> MediaResult<()>,
     ) -> MediaResult<()> {
         while !samples.is_empty() {
-            let take = samples.len().min(FRAME - self.used);
+            let take = samples.len().min(self.pending.len() - self.used);
             self.pending[self.used..self.used + take].copy_from_slice(&samples[..take]);
             samples = &samples[take..];
             self.used += take;
-            if self.used == FRAME {
+            if self.used == self.pending.len() {
                 self.used = 0;
                 let bytes = self.encoder.encode_vec(&self.pending, MAX_BYTES)?;
                 let index = self.index;
@@ -85,6 +91,8 @@ pub struct Stats {
 }
 
 pub struct Downlink {
+    duration: PacketTime,
+    tail: Option<[i16; FRAME]>,
     decoder: Decoder,
     packets: BTreeMap<u64, Vec<u8>>,
     next: Option<u64>,
@@ -94,7 +102,13 @@ pub struct Downlink {
 
 impl Downlink {
     pub fn new() -> MediaResult<Self> {
+        Self::with_duration(PacketTime::Ms10)
+    }
+
+    pub fn with_duration(duration: PacketTime) -> MediaResult<Self> {
         Ok(Self {
+            duration,
+            tail: None,
             decoder: Decoder::new(MONO.sample_rate, Channels::Mono)?,
             packets: BTreeMap::new(),
             next: None,
@@ -113,9 +127,9 @@ impl Downlink {
         if bytes.is_empty()
             || bytes.len() > MAX_BYTES
             || index == u64::MAX
-            || self.decoder.get_nb_samples(&bytes)? != FRAME
+            || self.decoder.get_nb_samples(&bytes)? != self.duration.samples()
         {
-            return Err("expected one 10 ms Opus packet".into());
+            return Err("unexpected Opus packet duration".into());
         }
         let next = self.next.unwrap_or(index);
         if self.packets.contains_key(&index)
@@ -131,6 +145,7 @@ impl Downlink {
         }
         if index.saturating_sub(next) >= WINDOW {
             self.decoder.reset_state()?;
+            self.tail = None;
             self.stats.discarded += self.packets.len() as u64;
             self.stats.resyncs += 1;
             self.packets.clear();
@@ -145,6 +160,9 @@ impl Downlink {
 
     /// Drive once per 10 ms from the output clock, independently of packet arrivals.
     pub fn render(&mut self) -> MediaResult<[i16; FRAME]> {
+        if let Some(tail) = self.tail.take() {
+            return Ok(tail);
+        }
         let mut pcm = [0; FRAME];
         let Some(index) = self.next else {
             return Ok(pcm);
@@ -154,15 +172,25 @@ impl Downlink {
             return Ok(pcm);
         }
         self.next = index.checked_add(1);
-        if let Some(bytes) = self.packets.remove(&index) {
-            if self.decoder.decode(&bytes, &mut pcm, false).is_ok() {
-                self.stats.played += 1;
-                return Ok(pcm);
+        let mut decoded = [0; 2 * FRAME];
+        let output = &mut decoded[..self.duration.samples()];
+        let received = self.packets.remove(&index).is_some_and(|bytes| {
+            if self.decoder.decode(&bytes, output, false).is_ok() {
+                return true;
             }
             self.stats.discarded += 1;
+            false
+        });
+        if received {
+            self.stats.played += 1;
+        } else {
+            self.decoder.decode(&[], output, false)?;
+            self.stats.concealed += 1;
         }
-        self.decoder.decode(&[], &mut pcm, false)?;
-        self.stats.concealed += 1;
+        pcm.copy_from_slice(&output[..FRAME]);
+        if self.duration == PacketTime::Ms20 {
+            self.tail = Some(decoded[FRAME..].try_into().unwrap());
+        }
         Ok(pcm)
     }
 

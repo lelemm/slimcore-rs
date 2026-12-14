@@ -220,7 +220,19 @@ fn opus_minimum_duration_does_not_imply_ten_ms_packets() {
         ptime_ms: Some(20),
         ..AUDIO
     };
+    use slimcore_core::codecs::{PacketTime, select_audio_for};
     assert_eq!(select_audio(&[example]), Err(NoCommonCodec));
+    assert_eq!(select_audio_for(&[example], PacketTime::Ms20), Ok(102));
+    assert_eq!(
+        select_audio_for(
+            &[Offer {
+                fmtp: "maxptime=10",
+                ..example
+            }],
+            PacketTime::Ms20
+        ),
+        Err(NoCommonCodec)
+    );
     let local = Offer {
         ptime_ms: Some(10),
         ..example

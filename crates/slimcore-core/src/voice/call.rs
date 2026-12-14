@@ -1,6 +1,7 @@
 //! Call-scoped voice processing on a viewer media worker. The viewer grants
 //! access by supplying already-open devices. PIE records cannot open devices.
 use super::{Downlink, FRAME, Packet, Uplink};
+use crate::codecs::PacketTime;
 use crate::{
     media::{MediaResult, Microphone, Speaker},
     pie::{AudioCommand, CallKey},
@@ -13,6 +14,7 @@ struct Devices {
 }
 
 pub struct CallAudio {
+    duration: PacketTime,
     key: CallKey,
     devices: Option<Devices>,
     active: Option<(Uplink, Downlink)>,
@@ -22,7 +24,17 @@ pub struct CallAudio {
 
 impl CallAudio {
     pub fn new(key: CallKey, input: Box<dyn Microphone>, output: Box<dyn Speaker>) -> Self {
+        Self::with_duration(key, input, output, PacketTime::Ms10)
+    }
+
+    pub fn with_duration(
+        key: CallKey,
+        input: Box<dyn Microphone>,
+        output: Box<dyn Speaker>,
+        duration: PacketTime,
+    ) -> Self {
         Self {
+            duration,
             key,
             devices: Some(Devices { input, output }),
             active: None,
@@ -40,7 +52,10 @@ impl CallAudio {
         match action {
             AudioCommand::Start(t) if t.call == self.key => {
                 if self.active.is_none() {
-                    self.active = Some((Uplink::new()?, Downlink::new()?));
+                    self.active = Some((
+                        Uplink::with_duration(self.duration)?,
+                        Downlink::with_duration(self.duration)?,
+                    ));
                 }
             }
             AudioCommand::Stop(t) if t.call == self.key => {

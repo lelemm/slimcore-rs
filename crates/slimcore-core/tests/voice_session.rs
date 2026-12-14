@@ -1,6 +1,6 @@
 #![cfg(feature = "srtp")]
 use slimcore_core::{
-    codecs::{Offer, select_audio},
+    codecs::{Offer, PacketTime, select_audio_for},
     connectivity::MediaRoute,
     media::{AudioFormat, MediaResult, Microphone, Speaker},
     negotiation::Negotiation,
@@ -41,6 +41,7 @@ impl Speaker for Meter {
 }
 
 fn peer(
+    duration: PacketTime,
     local: u8,
     remote: u8,
     meter: Rc<Cell<usize>>,
@@ -53,16 +54,16 @@ fn peer(
         clock_rate: 48000,
         channels: 2,
         fmtp: "",
-        ptime_ms: Some(10),
+        ptime_ms: Some(duration.millis()),
     };
     let config = RtpConfig {
-        payload_type: select_audio(&[offer])?,
+        payload_type: select_audio_for(&[offer], duration)?,
         local_ssrc: local.into(),
         remote_ssrc: remote.into(),
         sequence: 12,
         timestamp: 300,
     };
-    let transport = RtpTransport::aes128_gcm(config, outbound, inbound)?;
+    let transport = RtpTransport::aes128_gcm_for(config, outbound, inbound, duration)?;
     Ok(VoiceSession::new(
         CallKey {
             instance_id: 1,
@@ -76,6 +77,11 @@ fn peer(
 
 #[test]
 fn pie_start_to_duplex_srtp_and_scoped_leave() -> MediaResult<()> {
+    duplex(PacketTime::Ms10)?;
+    duplex(PacketTime::Ms20)
+}
+
+fn duplex(duration: PacketTime) -> MediaResult<()> {
     let left = Rc::new(Cell::new(0));
     let right = Rc::new(Cell::new(0));
     #[cfg(feature = "keying")]
@@ -105,22 +111,35 @@ fn pie_start_to_duplex_srtp_and_scoped_leave() -> MediaResult<()> {
             synthetic(&[1; 16]),
         )
     };
-    let mut a = peer(1, 2, left.clone(), keys.0, keys.1)?;
-    let mut b = peer(2, 1, right.clone(), keys.2, keys.3)?;
+    let mut a = peer(duration, 1, 2, left.clone(), keys.0, keys.1)?;
+    let mut b = peer(duration, 2, 1, right.clone(), keys.2, keys.3)?;
     #[cfg(not(feature = "keying"))]
     let (mut route_a, mut route_b) = MediaRoute::pair(MAX_DATAGRAM)?;
     let start=audio_request(br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerCallStartAudio","messageId":8,"message":{"args_":{"instanceId":1,"callObjectId":5}}}"#)?.unwrap();
     assert!(a.apply(&start.command)? && b.apply(&start.command)?);
-    for tick in 0..15 {
+    let stride = u64::from(duration.millis()) / 10;
+    let mut next_timestamp = 300;
+    for tick in 0..16 {
         let now = Duration::from_millis(10 * tick);
-        a.capture(Duration::ZERO, |data| Ok(route_a.send(&data)?))?;
+        a.capture(Duration::ZERO, |data| {
+            assert_eq!(
+                u32::from_be_bytes(data[4..8].try_into().unwrap()),
+                next_timestamp
+            );
+            next_timestamp += duration.samples() as u32;
+            Ok(route_a.send(&data)?)
+        })?;
         b.capture(Duration::ZERO, |data| Ok(route_b.send(&data)?))?;
-        deliver(&mut route_a, &mut a, now)?;
-        deliver(&mut route_b, &mut b, now)?;
+        if (tick + 1) % stride == 0 {
+            deliver(&mut route_a, &mut a, now)?;
+            deliver(&mut route_b, &mut b, now)?;
+        }
         a.play()?;
         b.play()?;
     }
-    assert_eq!((left.get(), right.get()), (12, 12));
+    let played = 16 - 3 - (stride as usize - 1);
+    assert_eq!((left.get(), right.get()), (played, played));
+    assert_eq!(a.stats().unwrap().sent, 16 / stride);
     let mut negotiation = Negotiation::default();
     for id in [4, 5] {
         let leave = format!(

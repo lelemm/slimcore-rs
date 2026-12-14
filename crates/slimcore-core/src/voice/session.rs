@@ -31,7 +31,7 @@ impl VoiceSession {
         Self {
             key,
             stream: Some(Stream {
-                audio: CallAudio::new(key, mic, speaker),
+                audio: CallAudio::with_duration(key, mic, speaker, rtp.packet_time()),
                 rtp,
             }),
         }

@@ -29,7 +29,21 @@ impl RtpTransport<SrtpProtection> {
         local: SrtpKey<'_>,
         remote: SrtpKey<'_>,
     ) -> MediaResult<Self> {
-        Self::new(config, SrtpProtection::new(config, local, remote)?)
+        Self::aes128_gcm_for(config, local, remote, super::PacketTime::Ms10)
+    }
+
+    /// Like aes128_gcm with an explicitly negotiated duration.
+    pub fn aes128_gcm_for(
+        config: RtpConfig,
+        local: SrtpKey<'_>,
+        remote: SrtpKey<'_>,
+        duration: super::PacketTime,
+    ) -> MediaResult<Self> {
+        Self::with_duration(
+            config,
+            SrtpProtection::new(config, local, remote)?,
+            duration,
+        )
     }
 }
 
