@@ -94,3 +94,5 @@ cargo test --locked -p slimcore-core --all-features --test scpie -- --ignored
 
 The synthetic interop marker is local to that test. A passing loopback
 cannot confirm post-hello framing, service signaling or negotiated codecs.
+
+See [codec evidence and per-release checks](CODEC-EVIDENCE.md) for the RTM libraries.
