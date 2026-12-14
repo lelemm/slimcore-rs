@@ -7,10 +7,12 @@ license.workspace = true
 publish = false
 
 [features]
+voice = ["dep:opus"]
 # The 0.10 DVC factory, close hook and per-ID batch API require Rust 1.94.
 ironrdp = ["dep:ironrdp-core", "dep:ironrdp-dvc", "dep:ironrdp-pdu", "dep:ironrdp-svc"]
 
 [dependencies]
+opus = { version = "0.4", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 thiserror = "2"

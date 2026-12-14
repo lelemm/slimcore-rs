@@ -12,3 +12,6 @@ slimcore-core.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 serde_json = "1"
 pipewire = { version = "0.10.1", features = ["v1_0_0"] }
+
+[dev-dependencies]
+slimcore-core = { workspace = true, features = ["voice"] }

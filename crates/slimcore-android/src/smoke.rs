@@ -1,6 +1,7 @@
 use crate::AndroidBackend;
 use jni::{JNIEnv, objects::JObject, sys::jstring};
 use slimcore_core::media::*;
+use slimcore_core::voice::{Downlink, FRAME, Uplink};
 use std::time::Duration;
 
 fn probe(env: &JNIEnv, host: &JObject) -> MediaResult<String> {
@@ -42,12 +43,26 @@ fn probe(env: &JNIEnv, host: &JObject) -> MediaResult<String> {
     let mut input = backend.open_microphone(None, audio)?;
     let timeout = Duration::from_secs(4);
     let mut samples = 0;
+    let mut uplink = Uplink::new()?;
+    let mut silent_peer = Uplink::new()?;
+    let mut downlink = Downlink::new()?;
+    let mut encoded = 0;
     for _ in 0..10 {
-        speaker.write(&[0; 960])?;
-        samples += input.read(timeout)?.ok_or("mic timeout")?.len();
+        for _ in 0..2 {
+            silent_peer.encode(&[0; FRAME], |packet| downlink.push(packet))?;
+            downlink.play(&mut *speaker)?;
+        }
+        let count = uplink.capture(&mut *input, timeout, |_| {
+            encoded += 1;
+            Ok(())
+        })?;
+        if count == 0 {
+            return Err("mic timeout".into());
+        }
+        samples += count;
     }
-    if samples == 0 {
-        return Err("empty mic".into());
+    if encoded == 0 || encoded != samples / FRAME || downlink.stats().played != 17 {
+        return Err("unexpected Opus packet count".into());
     }
     let mut stream = backend.open_camera(Some(&camera.id), video)?;
     let a = stream.read(timeout)?.ok_or("camera timeout")?;

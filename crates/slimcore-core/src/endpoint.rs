@@ -135,11 +135,11 @@ impl ChannelEndpoint for Endpoint {
             Incoming::Engine(bytes) => {
                 // 0x1800168e0 -> 0x1800155d0 passes the complete opaque block
                 // to the connection callback. Early unhandled blocks are ignored.
-                if let Session::Active(engine) = &mut self.session {
-                    if let Err(e) = engine.receive(bytes) {
-                        self.reset();
-                        return Err(e.into());
-                    }
+                if let Session::Active(engine) = &mut self.session
+                    && let Err(e) = engine.receive(bytes)
+                {
+                    self.reset();
+                    return Err(e.into());
                 }
             }
         }

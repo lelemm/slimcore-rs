@@ -43,6 +43,10 @@ instalação nova do app.
 ```sh
 rustup target add x86_64-linux-android
 cargo test -p slimcore-android
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+export ANDROID_NDK="$ANDROID_NDK_HOME"
+export CMAKE_TOOLCHAIN_FILE_x86_64_linux_android="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+export ANDROID_ABI=x86_64 ANDROID_PLATFORM=android-28
 cargo ndk -t x86_64 --platform 28 -o crates/slimcore-android/smoke/build/native \
   build -p slimcore-android --features smoke
 cd crates/slimcore-android/smoke

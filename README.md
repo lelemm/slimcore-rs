@@ -5,7 +5,7 @@ channel (DVC) is `com.microsoft.rdc.dvc.cpc.1`.
 
 | Crate | Current implementation |
 | --- | --- |
-| [slimcore-core](crates/slimcore-core) | Per-channel lifecycle, SCPie codec, handshake correlation, and IronRDP integration. The portable media engine is still pending. |
+| [slimcore-core](crates/slimcore-core) | Per-channel lifecycle, SCPie codec, handshake correlation, and IronRDP integration. The optional `voice` feature handles local Opus audio. Teams call negotiation and media transport are still pending. |
 | [slimcore-arch](crates/slimcore-arch) | PipeWire backends for speaker output, microphone, and camera. All three streams were tested concurrently on physical devices. |
 | [slimcore-android](crates/slimcore-android) | JNI/Kotlin backends for speaker output, microphone, and Camera2. Tested in an emulator with permissions denied and granted. |
 | [slimcore-windows](crates/slimcore-windows) | IWTS adapter for the original AVD plug-in and a proxy for its COM thread. In a Windows VM, the plug-in registered the DVC and replied to a Ping with a Pong. |

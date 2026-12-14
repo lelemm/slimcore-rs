@@ -13,7 +13,7 @@ slimcore-core.workspace = true
 crate-type = ["rlib", "cdylib"]
 
 [features]
-smoke = []
+smoke = ["slimcore-core/voice"]
 
 [target.'cfg(target_os = "android")'.dependencies]
 slimcore-core.workspace = true

@@ -23,3 +23,23 @@ The engine factory receives the opening's channel ID for wakeups. On the session
 Run `cargo test -p slimcore-core --locked --all-features`. The pre-hello Pong test uses a native plugin observation with synthetic input. The remaining fixtures use invented identities and capability values to exercise recovered field shapes and omission rules. The DVC test runs the IronRDP client locally with an in-memory test engine. It covers interleaving, fragmentation in both directions, cancellation and routing.
 
 The engine supplies the negotiated version, platform, vendor, capabilities and identity. Its connection predicate determines Pong states 2 and 3. Peer-specific values, startup error replies, timeout policy and the exact predicate still need verification. A load failure returns a local error and clears the operation. The separate `pie` reader models the engine's internal prefix checks. The mapping between those records and the DVC, call signaling and media interoperability still require a compatible engine and a live Teams/AVD session.
+
+## Portable voice processing
+
+Enable `voice` to build the Opus path with CMake and Ninja. On a media
+worker, create one `voice::Uplink` and one `voice::Downlink` per audio stream.
+Feed 48 kHz mono PCM16 into `Uplink::capture` via a `Microphone`. Its callback
+receives 10 ms Opus packets. The packet index counts frames from zero and is
+local to the stream. Supply received packets to `Downlink::push` and call
+`play` once per 10 ms output tick, including when packets are missing.
+Playback accepts mono or stereo output. Drop both directions on stream changes.
+
+The receiver waits three ticks at startup, reorders up to 16 packets,
+discards duplicates and late packets, and uses Opus loss concealment.
+A forward jump outside the window resets the decoder and prebuffer.
+The 30 ms prebuffer is fixed. Hardware and network latency are additional.
+
+The Arch and Android smoke tests discard encoded microphone data locally
+and generate a separate stream of encoded silence for playback. The Opus
+profile is a local test choice. Teams codec negotiation, transport framing,
+and call setup still require verification. Keep media off the DVC.
