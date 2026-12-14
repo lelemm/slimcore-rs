@@ -1,0 +1,75 @@
+use crate::AndroidBackend;
+use jni::{JNIEnv, objects::JObject, sys::jstring};
+use slimcore_core::media::*;
+use std::time::Duration;
+
+fn probe(env: &JNIEnv, host: &JObject) -> MediaResult<String> {
+    let backend = AndroidBackend::new(env, host)?;
+    let devices = backend.devices()?;
+    let audio = AudioFormat {
+        sample_rate: 48000,
+        channels: 1,
+    };
+    let video = VideoFormat {
+        width: 640,
+        height: 480,
+        frame_rate_num: 30,
+        frame_rate_den: 1,
+        pixel_format: PixelFormat::I420,
+    };
+    let camera = devices
+        .iter()
+        .find(|d| d.kind == DeviceKind::Camera)
+        .ok_or("missing camera")?;
+    let mic = devices
+        .iter()
+        .find(|d| d.kind == DeviceKind::Microphone)
+        .ok_or("missing microphone")?;
+    if mic.access != Access::Available || camera.access != Access::Available {
+        if mic.access == Access::Available
+            || camera.access == Access::Available
+            || backend.open_microphone(None, audio).is_ok()
+            || backend.open_camera(None, video).is_ok()
+        {
+            return Err("expected both permissions missing".into());
+        }
+        return Ok(format!(
+            "PASS blocked mic={:?} camera={:?}",
+            mic.access, camera.access
+        ));
+    }
+    let mut speaker = backend.open_speaker(None, audio)?;
+    let mut input = backend.open_microphone(None, audio)?;
+    let timeout = Duration::from_secs(4);
+    let mut samples = 0;
+    for _ in 0..10 {
+        speaker.write(&[0; 960])?;
+        samples += input.read(timeout)?.ok_or("mic timeout")?.len();
+    }
+    if samples == 0 {
+        return Err("empty mic".into());
+    }
+    let mut stream = backend.open_camera(Some(&camera.id), video)?;
+    let a = stream.read(timeout)?.ok_or("camera timeout")?;
+    let b = stream.read(timeout)?.ok_or("camera timeout")?;
+    if a.bytes.len() != 460800 || b.bytes.len() != 460800 || b.timestamp <= a.timestamp {
+        return Err("invalid camera frames".into());
+    }
+    Ok(format!(
+        "PASS devices={} output=9600 input={samples} camera=2x460800 dt={:?}",
+        devices.len(),
+        b.timestamp - a.timestamp
+    ))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_slimcore_smoke_MainActivity_probe(
+    env: JNIEnv,
+    _activity: JObject,
+    host: JObject,
+) -> jstring {
+    let result = probe(&env, &host).unwrap_or_else(|e| format!("FAIL {e}"));
+    env.new_string(result)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}

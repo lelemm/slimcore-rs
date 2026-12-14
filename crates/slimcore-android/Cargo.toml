@@ -5,5 +5,15 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
-[dependencies]
+[dev-dependencies]
 slimcore-core.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+smoke = []
+
+[target.'cfg(target_os = "android")'.dependencies]
+slimcore-core.workspace = true
+jni = "0.21.1"

@@ -1,0 +1,4 @@
+/smoke/.gradle/
+/smoke/.kotlin/
+/smoke/build/
+/smoke/local.properties
