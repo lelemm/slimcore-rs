@@ -20,6 +20,7 @@ pub struct VmHello {
     pub request_id: u32,
     pub version: String,
     pub load_timeout_ms: Option<u64>,
+    pub enable_late_optimization_after_timeout: Option<bool>,
     pub watchdog_timeout_ms: Option<u64>,
     pub slim_core_stop_timeout_ms: Option<u64>,
     pub rpc_connection_timeout_ms: Option<u64>,
@@ -163,5 +164,102 @@ pub(crate) fn client_hello(request_id: u32, info: &EngineInfo) -> serde_json::Re
         message_name: "ClientHello",
         request_id,
         info,
+    })
+}
+
+impl VmHello {
+    // 0x180010054 parses four decimal u16 components, leaving any suffix
+    // after the fourth untouched. 0x18001439c only compares parsed versions.
+    pub(crate) fn below_minimum(&self) -> bool {
+        fn version(mut input: &str) -> Option<[u16; 4]> {
+            let mut parts = [0; 4];
+            for (i, part) in parts.iter_mut().enumerate() {
+                if i != 0 {
+                    input = input.strip_prefix('.')?;
+                }
+                let digits = input.bytes().take_while(u8::is_ascii_digit).count();
+                *part = input[..digits].parse().ok()?;
+                input = &input[digits..];
+            }
+            Some(parts)
+        }
+        version(&self.version).is_some_and(|v| v < [2025, 27, 0, 0])
+    }
+}
+
+/// Host facts available before an engine exists. No guessed vendor or
+/// platform, device identifiers, telemetry, or reflected VM strings.
+pub struct FailureIdentity {
+    pub platform: String,
+    pub vdi_vendor: i32,
+    pub rd_client_sandboxed: bool,
+    pub plugin_version: String,
+    pub is_seamless: bool,
+}
+
+/// Failures observed setting all three error fields to the same value.
+/// Engines can return `io::Error::other(StartupFailure::...)` from poll_start
+/// for a known outcome. Arbitrary OS errors have no inferred mapping.
+#[derive(Clone, Copy, Debug, thiserror::Error, PartialEq, Eq)]
+pub enum StartupFailure {
+    #[error("SlimCore load timed out")]
+    Timeout,
+    #[error("SlimCore load cancelled")]
+    Cancelled,
+    #[error("SlimCore version below minimum")]
+    VersionTooOld,
+}
+
+impl StartupFailure {
+    fn wire_code(self) -> i32 {
+        // 0x180062dec packs value << 3 | category. 0x180062f68
+        // selects category 2. The cancellation category is 0.
+        match self {
+            Self::Timeout => (0xbbf << 3) | 2, // 0x180013d94, 0x180016288
+            Self::Cancelled => 0x69 << 3,      // 0x180013b6c, 0x180015780
+            Self::VersionTooOld => (0xbce << 3) | 2, // 0x18001439c
+        }
+    }
+}
+
+// 0x18001534c -> 0x180012b58 leaves engine fields empty. Serialize
+// separately to prevent leaking success-only values on the error path.
+pub(crate) fn failed_hello(
+    request_id: u32,
+    host: &FailureIdentity,
+    failure: StartupFailure,
+) -> serde_json::Result<Vec<u8>> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Reply<'a> {
+        content_type: &'static str,
+        message_name: &'static str,
+        request_id: u32,
+        platform: &'a str,
+        vdi_vendor: i32,
+        #[serde(rename = "load_errc")]
+        load: i32,
+        #[serde(rename = "install_errc")]
+        install: i32,
+        rd_client_sandboxed: bool,
+        #[serde(skip_serializing_if = "str::is_empty")]
+        plugin_version: &'a str,
+        #[serde(rename = "scHostDeploy_errc")]
+        deploy: i32,
+        is_seamless: bool,
+    }
+    let code = failure.wire_code();
+    serde_json::to_vec(&Reply {
+        content_type: "scpie",
+        message_name: "ClientHello",
+        request_id,
+        platform: &host.platform,
+        vdi_vendor: host.vdi_vendor,
+        load: code,
+        install: code,
+        rd_client_sandboxed: host.rd_client_sandboxed,
+        plugin_version: &host.plugin_version,
+        deploy: code,
+        is_seamless: host.is_seamless,
     })
 }
