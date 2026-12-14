@@ -53,7 +53,7 @@ done
 Enable `voice` to build the Opus path with CMake and Ninja. On a media
 worker, create one `voice::Uplink` and one `voice::Downlink` per audio stream.
 Feed 48 kHz mono PCM16 into `Uplink::capture` via a `Microphone`. Its callback
-receives 10 ms Opus packets. The packet index counts frames from zero and is
+receives 10 ms Opus packets by default. The packet index counts frames from zero and is
 local to the stream. Supply received packets to `Downlink::push` and call
 `play` once per 10 ms output tick, including when packets are missing.
 Playback accepts mono or stereo output. Drop both directions on stream changes.
@@ -151,7 +151,12 @@ through the media socket, supply monotonic arrival times to `receive`,
 and schedule `play` every 10 ms. Drop the session on disconnect or a change
 of owner. Recreate it with new keys when changing streams.
 
-The local profile uses one 10 ms mono Opus frame per fixed RTP header.
+The local profile defaults to 10 ms mono Opus per fixed RTP header.
+For 20 ms, pass the same `codecs::PacketTime::Ms20` to
+`codecs::select_audio_for` and `RtpTransport::aes128_gcm_for`.
+`VoiceSession` derives the packet time from the transport. A 20 ms packet
+advances RTP by 960 samples. The device still plays two 10 ms ticks.
+Changing duration requires a fresh stream.
 The duplex
 test selects a payload type from a normalized offer and runs two synthetic
 endpoints over loopback UDP. Enable `keying` to negotiate directional
@@ -170,3 +175,20 @@ cargo test --locked -p slimcore-core --features srtp --test interop
 
 The interop test uses a synthetic engine and a test-only marker to bridge
 DVC and PIE. Never send that marker on a live channel.
+
+## Viewer preflight and CI
+
+Use `voice::opening::VoiceOpening::new()` on the relay worker. Call
+`open` once, then `receive` on each complete DVC payload. Drain
+`poll_outbound` before `poll_close`. Request a relay close for the returned
+channel and call `close` on teardown. Discard the opening on a generation
+change. `stats()` returns numeric counters, last message class and terminal
+outcome. The 64 KiB limit matches the experimental relay. On a supported
+VMHello this version returns `EngineUnavailable` locally. It never opens
+devices or signals readiness. A close does not guarantee Teams fallback.
+
+Enable `fixture` only in an isolated test build. Use
+`fixture::controlled_endpoint()` and the sequence in `tests/fixture.rs`
+to exercise the relay without Microsoft software. After shutdown,
+`Controls::verify_echo` checks recorded commands against an in-memory
+Opus/SRTP echo. The synthetic engine cannot establish live compatibility.
