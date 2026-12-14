@@ -13,6 +13,23 @@ pub const MAX_DATAGRAM: usize = 1200;
 const PAYLOAD: usize = MAX_DATAGRAM - HEADER - TAG;
 const CLOCK: u64 = 90_000;
 
+// Accept both Annex B start-code lengths. Keep escaped 00 00 03 sequences
+// in the payload. A missing header after a delimiter yields an empty NAL.
+fn nal_units(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut rest = bytes
+        .strip_prefix(&[0, 0, 0, 1])
+        .or_else(|| bytes.strip_prefix(&[0, 0, 1]));
+    std::iter::from_fn(move || {
+        let data = rest.take()?;
+        let Some(index) = data.windows(3).position(|w| w == [0, 0, 1]) else {
+            return Some(data);
+        };
+        rest = Some(&data[index + 3..]);
+        let unit = &data[..index];
+        Some(unit.strip_suffix(&[0]).unwrap_or(unit))
+    })
+}
+
 pub struct VideoTransport {
     config: RtpConfig,
     crypto: SrtpProtection,
@@ -54,12 +71,11 @@ impl VideoTransport {
             .config
             .timestamp
             .wrapping_add((packet.timestamp.as_nanos() * u128::from(CLOCK) / 1_000_000_000) as u32);
-        let mut units = openh264::nal_units(&packet.bytes).peekable();
+        let mut units = nal_units(&packet.bytes).peekable();
         if units.peek().is_none() {
             return Err("missing Annex B start code".into());
         }
-        while let Some(unit) = units.next() {
-            let nal = &unit[3..];
+        while let Some(nal) = units.next() {
             let Some(&head) = nal.first() else {
                 return Err("empty NAL".into());
             };
@@ -216,4 +232,16 @@ impl VideoTransport {
         }
         true
     }
+}
+
+#[test]
+fn mixed_start_codes_and_escaped_payload() {
+    let bytes = [0, 0, 1, 0x67, 0, 0, 3, 1, 0, 0, 0, 1, 0x68, 0, 0, 1, 0x65];
+    let mut units = nal_units(&bytes);
+    assert_eq!(units.next(), Some(&bytes[3..8]));
+    assert_eq!(units.next(), Some(&bytes[12..13]));
+    assert_eq!(units.next(), Some(&bytes[16..]));
+    assert_eq!(units.next(), None);
+    assert_eq!(nal_units(&[0, 0, 1]).next(), Some(&[][..]));
+    assert_eq!(nal_units(&[1, 2, 3]).next(), None);
 }

@@ -17,7 +17,7 @@ pub mod pie;
 pub mod protocol;
 pub mod signaling;
 pub mod transport;
-#[cfg(feature = "video")]
+#[cfg(feature = "platform-video")]
 pub mod video;
 #[cfg(feature = "viewer")]
 pub mod viewer;
