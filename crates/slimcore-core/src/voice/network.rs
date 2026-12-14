@@ -7,6 +7,11 @@ use super::{FRAME, MAX_BYTES, MONO, Packet, WINDOW};
 use crate::media::MediaResult;
 use std::time::Duration;
 
+#[cfg(feature = "srtp")]
+mod srtp;
+#[cfg(feature = "srtp")]
+pub use srtp::{SrtpKey, SrtpProtection};
+
 const HEADER: usize = 12;
 /// Includes up to 64 bytes of protection overhead at maximum payload size.
 /// Receive into at least MAX_DATAGRAM + 1 bytes to detect UDP truncation.
@@ -270,6 +275,74 @@ mod tests {
         Ok(frames)
     }
 
+    fn sockets() -> MediaResult<(UdpSocket, UdpSocket)> {
+        let a = UdpSocket::bind("127.0.0.1:0")?;
+        let b = UdpSocket::bind("127.0.0.1:0")?;
+        a.connect(b.local_addr()?)?;
+        b.connect(a.local_addr()?)?;
+        a.set_read_timeout(Some(Duration::from_secs(2)))?;
+        b.set_read_timeout(Some(Duration::from_secs(2)))?;
+        Ok((a, b))
+    }
+
+    #[test]
+    #[cfg(feature = "srtp")]
+    fn srtp_loopback_authenticates_both_directions_and_rejects_replay() -> MediaResult<()> {
+        let (a, b) = sockets()?;
+        let key_a = || SrtpKey {
+            key: &[1; 16],
+            salt: &[2; 12],
+        };
+        let key_b = || SrtpKey {
+            key: &[3; 16],
+            salt: &[4; 12],
+        };
+        let peer = RtpConfig {
+            local_ssrc: CONFIG.remote_ssrc,
+            remote_ssrc: CONFIG.local_ssrc,
+            ..CONFIG
+        };
+        assert!(RtpTransport::aes128_gcm(CONFIG, key_a(), key_a()).is_err());
+        let mut alice = RtpTransport::aes128_gcm(CONFIG, key_a(), key_b())?;
+        let mut bob = RtpTransport::aes128_gcm(peer, key_b(), key_a())?;
+        let mut buffer = [0; MAX_DATAGRAM + 1];
+        for (i, frame) in tone()?.iter().enumerate() {
+            let arrival = Duration::from_millis(i as u64 * 10);
+            let payload = &frame[HEADER..frame.len() - 1];
+            let packet = || Packet {
+                index: i as u64,
+                bytes: payload.to_vec(),
+            };
+            let wire = alice.send(packet())?;
+            assert_eq!(wire.len(), HEADER + payload.len() + 16);
+            assert_ne!(&wire[HEADER..HEADER + payload.len()], payload);
+            for offset in [1, HEADER, wire.len() - 1] {
+                let mut corrupted = wire.clone();
+                corrupted[offset] ^= 0x80;
+                a.send(&corrupted)?;
+                let n = b.recv(&mut buffer)?;
+                assert!(bob.receive(&buffer[..n], arrival).is_err());
+            }
+            a.send(&wire)?;
+            let n = b.recv(&mut buffer)?;
+            assert_eq!(bob.receive(&buffer[..n], arrival)?.unwrap().bytes, payload);
+            a.send(&wire)?;
+            let n = b.recv(&mut buffer)?;
+            assert!(bob.receive(&buffer[..n], arrival).is_err());
+
+            b.send(&bob.send(packet())?)?;
+            let n = a.recv(&mut buffer)?;
+            assert_eq!(
+                alice.receive(&buffer[..n], arrival)?.unwrap().bytes,
+                payload
+            );
+        }
+        assert_eq!(bob.stats().received, 5);
+        assert_eq!(bob.stats().rejected, 20);
+        assert_eq!(bob.stats().duplicates, 0);
+        Ok(())
+    }
+
     #[test]
     fn udp_loopback_reorders_across_both_wraps_and_conceals_loss() -> MediaResult<()> {
         let frames = tone()?;
@@ -280,11 +353,7 @@ mod tests {
             ]
         );
         assert_eq!(frames[1][..8], [0x80, 111, 0, 0, 0, 0, 0, 0]);
-        let a = UdpSocket::bind("127.0.0.1:0")?;
-        let b = UdpSocket::bind("127.0.0.1:0")?;
-        a.connect(b.local_addr()?)?;
-        b.connect(a.local_addr()?)?;
-        b.set_read_timeout(Some(Duration::from_secs(2)))?;
+        let (a, b) = sockets()?;
         let mut rx = receiver()?;
         let mut down = Downlink::new()?;
         let mut buf = [0; MAX_DATAGRAM + 1];
