@@ -12,4 +12,10 @@ Execute `cargo run -p slimcore-arch --example pipewire_smoke` na sessão gráfic
 
 Use `None` para a rota padrão ou o `Device.id` da consulta atual para definir `target.object`. A presença de um nó no registry deixa o acesso como `Unknown` até a abertura real. A descoberta retorna um retrato da sessão. Consulte novamente após mudanças de dispositivo.
 
-Cada abertura aguarda o formato e o primeiro buffer válido em uma thread própria. O descarte do handle encerra a thread e libera o stream. A saída aplica contrapressão e preenche faltas com silêncio. Filas de captura cheias descartam novos buffers. Os timestamps de vídeo usam o relógio monotônico local desde a chegada da primeira imagem. Esta etapa valida mídia local, sem portal de câmera, transcodificação ou transporte de chamada.
+Cada abertura aguarda o formato e o primeiro buffer válido em uma thread própria. O descarte do handle encerra a thread e libera o stream. A saída aplica contrapressão e preenche faltas com silêncio. Filas de captura cheias descartam novos buffers. Os timestamps de vídeo usam o relógio monotônico local desde a chegada da primeira imagem. Esta etapa valida mídia local, sem portal de câmera ou transporte de chamada.
+
+Para testar só a câmera com transcodificação local, execute
+`cargo run --release --locked -p slimcore-arch --example video_smoke`.
+O exemplo verifica 30 quadros MJPEG convertidos para H.264 e decodificados
+em RGBA, com dimensões e timestamps conferidos. Descarta todas as imagens
+em memória, sem gravação nem envio pela rede.

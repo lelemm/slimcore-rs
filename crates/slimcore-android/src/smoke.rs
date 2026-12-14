@@ -70,10 +70,29 @@ fn probe(env: &JNIEnv, host: &JObject) -> MediaResult<String> {
     if a.bytes.len() != 460800 || b.bytes.len() != 460800 || b.timestamp <= a.timestamp {
         return Err("invalid camera frames".into());
     }
+    let dt = b.timestamp - a.timestamp;
+    let mut encoder = slimcore_core::video::Uplink::new(video)?;
+    let mut decoder = slimcore_core::video::Downlink::new()?;
+    let mut rendered = 0;
+    for frame in [a, b] {
+        let timestamp = frame.timestamp;
+        if let Some(packet) = encoder.encode(frame)? {
+            let image = decoder.decode(packet)?.ok_or("no decoded picture")?;
+            if (image.width, image.height) != (video.width, video.height)
+                || image.timestamp != timestamp
+                || image.rgba.len() != 640 * 480 * 4
+            {
+                return Err("invalid decoded picture".into());
+            }
+            rendered += 1;
+        }
+    }
+    if rendered == 0 {
+        return Err("all camera frames skipped".into());
+    }
     Ok(format!(
-        "PASS devices={} output=9600 input={samples} camera=2x460800 dt={:?}",
-        devices.len(),
-        b.timestamp - a.timestamp
+        "PASS devices={} output=9600 input={samples} camera=2x460800 dt={dt:?} h264_rgba={rendered}",
+        devices.len()
     ))
 }
 

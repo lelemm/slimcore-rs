@@ -50,3 +50,28 @@ with a call key and opened devices on the media worker. Use
 apply the command. Selection and permission handling stay with the viewer.
 Stop releases both devices and ends that grant. A subsequent start requires
 a new grant. The synthetic echo test exercises this path without Teams.
+
+## Portable video processing
+
+Enable `video` to compile OpenH264 from source with a C++ compiler. The
+`video::Uplink` accepts one complete MJPEG image or packed I420 (Y, U, V)
+per camera read. MJPEG goes through RGB and then I420. Use even dimensions
+between 16×16 and 1920×1080 (or portrait) and 1–60 fps. Frames retain their
+sensor orientation. Color conversion uses the codec library defaults.
+
+Create one uplink and one `video::Downlink` per stream on a media worker.
+The local preset uses Baseline H.264 with a 2 Mbit/s target, frame skipping
+and a nominal two-second intra interval. Each packet carries one ordered
+Annex B access unit and the original stream-relative duration. Only the
+encoder clock rounds down to milliseconds. The decoder expects this same
+profile without B frames and produces tightly packed RGBA8. Both directions
+discard duplicate or older timestamps. Neither adds a queue. The capture
+timeout covers a single camera read, with codec execution time additional.
+MJPEG and H.264 inputs are limited to 4 MiB each. The decoded size check
+bounds the RGBA allocation after OpenH264 has processed the access unit.
+
+Run `cargo test --locked -p slimcore-core --features video video::` for
+synthetic round trips. See the Arch and Android READMEs for local camera
+checks. The preset does not establish Teams compatibility. Negotiation,
+packetization, loss recovery, rotation and screen presentation remain with
+the application.

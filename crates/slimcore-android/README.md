@@ -47,8 +47,8 @@ export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
 export ANDROID_NDK="$ANDROID_NDK_HOME"
 export CMAKE_TOOLCHAIN_FILE_x86_64_linux_android="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
 export ANDROID_ABI=x86_64 ANDROID_PLATFORM=android-28
-cargo ndk -t x86_64 --platform 28 -o crates/slimcore-android/smoke/build/native \
-  build -p slimcore-android --features smoke
+cargo ndk --link-libcxx-shared -t x86_64 --platform 28 -o crates/slimcore-android/smoke/build/native \
+  build -p slimcore-android --features smoke --release --locked
 cd crates/slimcore-android/smoke
 gradle assembleDebug
 adb install build/outputs/apk/debug/SlimcoreSmoke-debug.apk
@@ -67,6 +67,8 @@ adb logcat -s SlimProbe:I
 
 A segunda execução deve registrar `PASS` com 9.600 amostras de silêncio
 enfileiradas, contagem positiva de amostras lidas a 48 kHz e dois quadros
-de 460.800 bytes a 640×480 com timestamps crescentes. A captura é descartada
+de 460.800 bytes a 640×480 com timestamps crescentes. O contador `h264_rgba`
+deve ser positivo após codificação H.264 e decodificação para RGBA. O APK
+inclui `libc++_shared.so` para o OpenH264. A captura é descartada
 em memória. O teste cobre a E/S nas APIs Android e não verifica a saída
 acústica, o hardware físico, uma sessão DVC ou uma chamada Teams.
