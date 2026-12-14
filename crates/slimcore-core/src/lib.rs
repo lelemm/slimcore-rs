@@ -11,5 +11,7 @@ pub mod protocol;
 pub mod transport;
 #[cfg(feature = "video")]
 pub mod video;
+#[cfg(feature = "video")]
+pub mod viewer;
 #[cfg(feature = "voice")]
 pub mod voice;
