@@ -18,3 +18,8 @@ cargo test --workspace --all-features --locked
 Os READMEs de cada crate descrevem os testes que usam dispositivos ou alvos específicos. A chamada Teams SlimCore completa ainda não foi validada.
 
 [Comparar versões do SlimCore e atualizar a implementação](docs/SLIMCORE-UPGRADES.md)
+
+## Licença
+
+O código deste repositório está sob a [licença MIT](LICENSE). O plug-in e os
+componentes SlimCore originais da Microsoft seguem suas próprias licenças.
