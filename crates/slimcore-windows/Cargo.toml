@@ -5,5 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
-[dependencies]
+[target.'cfg(windows)'.dependencies]
 slimcore-core.workspace = true
+windows-core = "0.62.2"
+windows = { version = "0.62.2", features = [
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_RemoteDesktop",
+] }
