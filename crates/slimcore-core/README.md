@@ -46,7 +46,7 @@ and call setup still require verification. Keep media off the DVC.
 
 For an authorized local audio session, construct `voice::call::CallAudio`
 with a call key and opened devices on the media worker. Use
-`pie::audio_command` on a complete PIE record, check local policy, then
+`pie::audio_request` on a complete PIE record, check local policy, then
 apply the command. Selection and permission handling stay with the viewer.
 Stop releases both devices and ends that grant. A subsequent start requires
 a new grant. The synthetic echo test exercises this path without Teams.
@@ -75,3 +75,29 @@ synthetic round trips. See the Arch and Android READMEs for local camera
 checks. The preset does not establish Teams compatibility. Negotiation,
 packetization, loss recovery, rotation and screen presentation remain with
 the application.
+
+## Control and protected audio
+
+Create a fresh `negotiation::Negotiation` per engine operation. Call
+`observe` on complete PIE records or batches to track scoped lifecycle
+events. Pass ID events to `identity::reply` with the running engine's own
+identity. A missing answer leaves the request unresolved. The helpers
+operate on internal PIE records. The outer framing after ClientHello,
+service signaling and media parameter exchange remain unverified.
+
+Enable `srtp` for `voice::session::VoiceSession`. Construct a fresh
+`RtpTransport::aes128_gcm` with negotiated directions, SSRCs, starting
+sequence and timestamp, and independent traffic keys. Grant the devices
+to the session on a media worker. Dispatch approved audio commands with
+`apply` and forward lifecycle events to `observe`. Send capture datagrams
+through the media socket, supply monotonic arrival times to `receive`,
+and schedule `play` every 10 ms. Drop the session on disconnect or a change
+of owner. Recreate it with new keys when changing streams.
+
+The local profile uses one 10 ms mono Opus frame per fixed RTP header.
+The test below connects two synthetic endpoints in memory. Separate UDP
+loopback tests exercise loss, wraparound, tampering and replay rejection.
+
+```sh
+cargo test --locked -p slimcore-core --features srtp --test voice_session
+```

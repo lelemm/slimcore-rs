@@ -246,3 +246,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(feature = "srtp")]
+pub mod session;

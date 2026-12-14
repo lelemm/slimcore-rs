@@ -205,7 +205,9 @@ mod tests {
         assert!(
             image
                 .rgba
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .all(|p| p[0] > 190 && p[1] < 40 && p[2] < 40 && p[3] == 255)
         );
     }
