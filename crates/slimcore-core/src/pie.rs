@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 const MESSAGE: &[u8] = br#"{"contentType":"app/pie","messageName":""#;
-const BATCH: &[u8] =
+pub(crate) const BATCH: &[u8] =
     br#"{"contentType":"app/piebatch","messages":[{"contentType":"app/pie","messageName":""#;
 const ID_REQUEST: &[u8] = br#"","isIdRequest":true,"#;
 const SYNC: &[u8] = br#"","syncId":"#;
@@ -192,7 +192,15 @@ pub fn audio_request(record: &[u8]) -> Result<Option<AudioRequest>, Error> {
         #[serde(borrow)]
         args_: &'a RawValue,
     }
+    // Struct deserialization also accepts positional arrays. PIE requires
+    // named fields here, including for the all-optional device arguments.
+    if !message.get().starts_with('{') {
+        return Err(Error::Envelope);
+    }
     let body: Body = serde_json::from_str(message.get()).map_err(Error::Audio)?;
+    if !body.args_.get().starts_with('{') {
+        return Err(Error::Envelope);
+    }
     // Only the exact method literals matched above can reach this adapter.
     // Preserve raw argument JSON so duplicate fields still fail deserialization.
     let flat = format!(

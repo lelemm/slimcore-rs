@@ -117,35 +117,39 @@ impl Negotiation {
         }
 
         for event in &events {
-            match event {
-                Event::IdRequest {
-                    message_id,
-                    request,
-                } => {
-                    let slot = match request {
-                        IdRequest::Instance => &mut self.instance_request,
-                        IdRequest::Version(_) => &mut self.version_request,
-                        IdRequest::CheckMethod(_) => &mut self.method_request,
-                    };
-                    *slot = Some(*message_id);
-                }
-                Event::Handler {
-                    instance_id,
-                    action: HandlerAction::Acquire | HandlerAction::Release,
-                } => self
-                    .calls
-                    .retain(|(key, _)| key.instance_id != *instance_id),
-                Event::Handler { .. } => (),
-                Event::Call { call, action } => {
-                    self.calls.retain(|(key, _)| key != call);
-                    if self.calls.len() == HISTORY {
-                        self.calls.pop_front();
-                    }
-                    self.calls.push_back((*call, *action));
-                }
-            }
+            self.apply(event);
         }
         Ok(events)
+    }
+
+    pub(crate) fn apply(&mut self, event: &Event) {
+        match event {
+            Event::IdRequest {
+                message_id,
+                request,
+            } => {
+                let slot = match request {
+                    IdRequest::Instance => &mut self.instance_request,
+                    IdRequest::Version(_) => &mut self.version_request,
+                    IdRequest::CheckMethod(_) => &mut self.method_request,
+                };
+                *slot = Some(*message_id);
+            }
+            Event::Handler {
+                instance_id,
+                action: HandlerAction::Acquire | HandlerAction::Release,
+            } => self
+                .calls
+                .retain(|(key, _)| key.instance_id != *instance_id),
+            Event::Handler { .. } => (),
+            Event::Call { call, action } => {
+                self.calls.retain(|(key, _)| key != call);
+                if self.calls.len() == HISTORY {
+                    self.calls.pop_front();
+                }
+                self.calls.push_back((*call, *action));
+            }
+        }
     }
 }
 
@@ -204,7 +208,7 @@ struct Instance {
     instance_id: u32,
 }
 
-fn parse(record: &[u8]) -> Result<Option<Event>, Error> {
+pub(crate) fn parse(record: &[u8]) -> Result<Option<Event>, Error> {
     let header = pie::header(record)?;
     if header.route == Route::IdRequest {
         if !matches!(header.name, b"instance" | b"version" | b"check/method") {

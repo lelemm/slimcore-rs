@@ -2,6 +2,7 @@
 pub mod avsync;
 pub mod codecs;
 pub mod connectivity;
+pub mod dispatch;
 pub mod endpoint;
 pub mod identity;
 #[cfg(feature = "ironrdp")]
