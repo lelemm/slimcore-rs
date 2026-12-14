@@ -1,6 +1,6 @@
 # SlimCore for IronRDP
 
-A Rust workspace for the SlimCore AVD endpoint. The IronRDP dynamic virtual
+A Rust workspace for the SlimCore AVD endpoint. **Experimental. Optimized Teams calls do not work yet.** The IronRDP dynamic virtual
 channel (DVC) is `com.microsoft.rdc.dvc.cpc.1`.
 
 | Crate | Current implementation |
@@ -18,9 +18,13 @@ cargo test --workspace --all-features --locked
 
 The crate READMEs describe device- and platform-specific tests. The
 [core integration guide](crates/slimcore-core/README.md) covers the media
-features. The duplex test uses synthetic peers and locally supplied stream
-parameters. Teams signaling, media negotiation, key establishment and
-Teams video presentation still need implementation before an optimized call can run.
+features. Local tests exercise PIE dispatch, codec selection, a DTLS
+handshake, encrypted Opus over UDP, H.264 playback and frame delivery to a
+viewer. They use synthetic peers and locally supplied stream parameters.
+
+A live call still needs verified post-handshake framing, Teams service
+signaling, peer authentication and route selection through ICE or a relay.
+The current tests do not establish which media profile Teams will select.
 
 [Compare SlimCore versions and update the implementation](docs/SLIMCORE-UPGRADES.md)
 

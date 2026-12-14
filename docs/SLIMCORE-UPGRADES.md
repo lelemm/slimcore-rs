@@ -72,3 +72,25 @@ as the string "true" or "false"). Inspect pointer/length pairs from
 branch depends on a host callback. The 5bfe2087 dispatcher at 0x180973bc0
 has only instance and version. Check method availability against the active
 implementation and version before responding.
+
+## Startup and call control regression checks
+
+Match the plug-in hash before comparing version gates, replacement, timeout
+and late optimization. Review `protocol.rs` and `endpoint.rs` alongside
+`tests/scpie.rs`. The local queue and deadline caps are implementation
+choices. The long grace-period test runs separately.
+
+For each engine version, compare the handler lookup and Start/Join reply
+serializers against the 2026.42 references in `src/signaling.rs` under
+`crates/slimcore-core`. Check ID method availability in `negotiation.rs`
+and verify that a reply with an embedded error preserves the previous session.
+Check that invalid batches cannot advance either history. Preserve separate
+fixtures for changed field types or method sets.
+
+```sh
+cargo test --locked -p slimcore-core --all-features --test scpie --test signaling --test dispatch --test interop
+cargo test --locked -p slimcore-core --all-features --test scpie -- --ignored
+```
+
+The synthetic interop marker is local to that test. A passing loopback
+cannot confirm post-hello framing, service signaling or negotiated codecs.

@@ -22,7 +22,15 @@ The engine factory receives the opening's channel ID for wakeups. On the session
 
 Run `cargo test -p slimcore-core --locked --all-features`. The pre-hello Pong test uses a native plugin observation with synthetic input. The remaining fixtures use invented identities and capability values to exercise recovered field shapes and omission rules. The DVC test runs the IronRDP client locally with an in-memory test engine. It covers interleaving, fragmentation in both directions, cancellation and routing.
 
-The engine supplies the negotiated version, platform, vendor, capabilities and identity. Its connection predicate determines Pong states 2 and 3. Peer-specific values, startup error replies, timeout policy and the exact predicate still need verification. A load failure returns a local error and clears the operation. The separate `pie` reader models the engine's internal prefix checks. The mapping between those records and the DVC, call signaling and media interoperability still require a compatible engine and a live Teams/AVD session.
+The engine supplies the negotiated version, platform, vendor, capabilities and identity. Its connection predicate determines Pong states 2 and 3. The precise connection predicate and peer-specific values remain unverified.
+
+To return correlated startup failures, configure `Endpoint::with_failure_identity`
+with the host's own pre-start identity. Supported failures include replacement
+(840), timeout (24058) and a version below 2025.27.0.0 (24178). Without an
+identity, replacement is silent and failures stay local. Poll at
+`Endpoint::load_deadline()` even on a quiet channel. Recheck after every
+input or poll. The default is 59 seconds, with a local cap of 300 seconds
+and up to 59 extra seconds for late optimization. Engine drop must not block.
 
 ## Portable voice processing
 
@@ -81,8 +89,19 @@ for each stream. Send each emitted datagram individually. The receiver
 accepts up to 1200 bytes per datagram and discards incomplete pictures
 on sequence gaps. It expects ordered delivery, with no retransmission or
 jitter buffer. Timestamps are relative to the first received picture.
-Synchronizing separate audio and video clocks still requires a common
-presentation timeline. Test two endpoints with synthetic images on localhost:
+Use `receive_timed` to retain the original RTP clock. Anchor both
+streams in `avsync::Timeline` with a common sender epoch. Submit decoded
+frames to `video::playout::Playout` and poll before decoding the next
+picture. Reschedule after the returned delay or a clock update.
+
+With one `viewer::Viewer` per surface, start a new generation on each
+opening. The wake callback schedules a repaint. Use `take_timed` to pull
+the latest frame or clear the surface. Return RGBA storage with `recycle`
+after upload and pass `Playout::take_buffer()` to `Downlink::decode_into`.
+Timeline skew measures media clocks. Measuring physical presentation
+latency requires device and display instrumentation.
+
+Test two endpoints with synthetic images on localhost:
 
 ```sh
 cargo test --locked -p slimcore-core --features video,srtp --test video_session
@@ -90,7 +109,17 @@ cargo test --locked -p slimcore-core --features video,srtp --test video_session
 
 ## Control and protected audio
 
-Create a fresh `negotiation::Negotiation` per engine operation. Call
+Use a fresh `dispatch::Dispatcher` per operation for ordered negotiation
+events, identity replies and audio commands. Dispatch only complete internal
+PIE records or batches. Enforce the host's transport limits separately.
+When both directions are available, pair `Dispatcher::dispatch_tracked`
+with a dedicated `signaling::Signaling` per opening. This validates handler
+ownership, tracks pending requests, and correlates replies. A rejected
+batch leaves both histories unchanged. Treat the Start/Join result as
+opaque. It has no confirmed mapping to a call object ID. Keep participants,
+join contexts, and other call data out of diagnostics.
+
+For passive observation, create a fresh `negotiation::Negotiation` per engine operation. Call
 `observe` on complete PIE records or batches to track scoped lifecycle
 events. Pass ID events to `identity::reply` with the running engine's own
 identity. A missing answer leaves the request unresolved. The helpers
@@ -107,9 +136,21 @@ and schedule `play` every 10 ms. Drop the session on disconnect or a change
 of owner. Recreate it with new keys when changing streams.
 
 The local profile uses one 10 ms mono Opus frame per fixed RTP header.
-The test below connects two synthetic endpoints in memory. Separate UDP
-loopback tests exercise loss, wraparound, tampering and replay rejection.
+The duplex
+test selects a payload type from a normalized offer and runs two synthetic
+endpoints over loopback UDP. Enable `keying` to negotiate directional
+AES-128-GCM SRTP keys via DTLS on those same sockets.
+
+For application-provided routes, supply an approved, connected blocking
+UDP socket to `keying::Identity::negotiate`. Both sides need independently
+trusted peer certificates and an agreed server name. After negotiation,
+move the socket into `connectivity::MediaRoute::from_connected` for
+nonblocking media. The application owns route selection and key renewal.
 
 ```sh
-cargo test --locked -p slimcore-core --features srtp --test voice_session
+cargo test --locked -p slimcore-core --features keying --test voice_session --test keying
+cargo test --locked -p slimcore-core --features srtp --test interop
 ```
+
+The interop test uses a synthetic engine and a test-only marker to bridge
+DVC and PIE. Never send that marker on a live channel.
