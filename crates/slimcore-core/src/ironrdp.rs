@@ -1,6 +1,4 @@
-//! IronRDP 0.10.0 (published b13befa0db86f48f523a0b2b007e399f9811e0ec).
-//! This release provides the factory and reassembled process/close hooks of
-//! 0db28d5d2925fc6c4b2fbdb81d6d067d5f5a164f plus checked DVC batches.
+//! Adapter for the IronRDP DVC factory, reassembly and checked DVC batches.
 //! Register once per RDP session. On engine wakeup, call [poll] on the
 //! session thread and immediately send each returned batch via its active
 //! route. Never retain an encoded batch over a DVC close or ID reuse.

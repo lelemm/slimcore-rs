@@ -2,7 +2,7 @@
 
 `protocol` decodes complete control messages. `endpoint::Endpoint` owns one DVC opening and dispatches opaque bytes to an injected `Engine` after startup. A new hello replaces any previous operation. The factory must give each operation its own result queue and cancel work on drop. Reusing the numeric channel ID and request ID then cannot deliver an earlier completion. Media device access alone does not establish engine readiness.
 
-Enable `ironrdp` with Rust 1.94 or newer for the adapter. The published `ironrdp-dvc = 0.10.0` exposes the factory, reassembly, close hook and channel lookup used by the reference probe, and checks channel IDs when constructing asynchronous batches. This keeps the portable build independent of a Git checkout.
+Enable `ironrdp` with Rust 1.94 or newer for the adapter. The published `ironrdp-dvc = 0.10.1` exposes the factory, reassembly, close hook and channel lookup used by the reference probe, and checks channel IDs when constructing asynchronous batches. This keeps the portable build independent of a Git checkout.
 
 ```rust
 use ironrdp_dvc::DrdynvcClient;
