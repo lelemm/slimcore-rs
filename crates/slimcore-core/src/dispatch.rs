@@ -10,6 +10,7 @@ use crate::{
     identity::{self, Identity},
     negotiation::{self, Event, Negotiation},
     pie::{self, AudioRequest},
+    signaling::{self, Signaling},
 };
 use serde::{Deserialize, de};
 
@@ -20,6 +21,8 @@ pub const MAX_REPLY_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("invalid signaling transition")]
+    Signaling(#[from] signaling::Error),
     #[error("PIE input exceeds byte limit")]
     InputLimit,
     #[error("PIE replies exceed byte limit")]
@@ -60,6 +63,27 @@ impl Dispatcher {
         payload: &[u8],
         engine: &impl Identity,
     ) -> Result<Vec<Action>, Error> {
+        let actions = Self::validate(payload)?;
+        self.finish(actions, engine)
+    }
+
+    /// Track both directions of a complete PIE exchange. Keep one tracker per
+    /// dispatcher. A missed request or invalid reply rejects the entire batch.
+    /// Neither history advances unless validation and reply generation succeed.
+    pub fn dispatch_tracked(
+        &mut self,
+        payload: &[u8],
+        engine: &impl Identity,
+        tracker: &mut Signaling,
+    ) -> Result<(Vec<Action>, Vec<signaling::Record>), Error> {
+        let actions = Self::validate(payload)?;
+        let (next, records) = tracker.preview(payload)?;
+        let output = self.finish(actions, engine)?;
+        *tracker = next;
+        Ok((output, records))
+    }
+
+    fn validate(payload: &[u8]) -> Result<Vec<Action>, Error> {
         if payload.len() > MAX_BYTES {
             return Err(Error::InputLimit);
         }
@@ -70,6 +94,14 @@ impl Dispatcher {
         } else {
             parse(payload)?.into_iter().collect()
         };
+        Ok(actions)
+    }
+
+    fn finish(
+        &mut self,
+        actions: Vec<Action>,
+        engine: &impl Identity,
+    ) -> Result<Vec<Action>, Error> {
         let mut remaining = MAX_REPLY_BYTES;
         let mut output = Vec::with_capacity(actions.len());
         for action in actions {

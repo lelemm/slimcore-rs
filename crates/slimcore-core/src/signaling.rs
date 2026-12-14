@@ -451,6 +451,12 @@ impl Signaling {
     /// Apply one complete PIE message or batch, in order, or roll back all
     /// changes on malformed or unmatched input. Only numeric metadata persists.
     pub fn ingest(&mut self, payload: &[u8]) -> Result<Vec<Record>, Error> {
+        let (next, records) = self.preview(payload)?;
+        *self = next;
+        Ok(records)
+    }
+
+    pub(crate) fn preview(&self, payload: &[u8]) -> Result<(Self, Vec<Record>), Error> {
         let mut next = self.clone();
         let mut records = Vec::new();
         let mut process = |record: &[u8]| -> Result<(), Error> {
@@ -467,8 +473,7 @@ impl Signaling {
         } else {
             process(payload)?;
         }
-        *self = next;
-        Ok(records)
+        Ok((next, records))
     }
 
     fn reset(&mut self, instance: u32) {

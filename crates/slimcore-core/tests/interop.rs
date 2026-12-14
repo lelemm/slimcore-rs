@@ -12,6 +12,7 @@ use slimcore_core::{
     negotiation::Event,
     pie::{AudioCommand, CallKey},
     protocol::{Capabilities, EngineInfo, State},
+    signaling::Signaling,
     transport::ChannelEndpoint,
     voice::{
         FRAME, MONO,
@@ -36,6 +37,7 @@ enum Control {
 
 struct LocalEngine {
     dispatcher: Dispatcher,
+    tracker: Signaling,
     control: mpsc::Sender<Control>,
     reply: Option<Vec<u8>>,
 }
@@ -82,11 +84,11 @@ impl Engine for LocalEngine {
 
     fn receive(&mut self, payload: &[u8]) -> io::Result<()> {
         let record = payload.strip_prefix(MARKER).expect("test frame");
-        for action in self
+        let (actions, _) = self
             .dispatcher
-            .dispatch(record, &TestIdentity)
-            .map_err(io::Error::other)?
-        {
+            .dispatch_tracked(record, &TestIdentity, &mut self.tracker)
+            .map_err(io::Error::other)?;
+        for action in actions {
             match action {
                 Action::Negotiation(Event::IdRequest { .. }) => (),
                 Action::Negotiation(event) => self.control.send(Control::Lifecycle(event)).unwrap(),
@@ -166,6 +168,7 @@ fn scpie_to_internal_pie_and_separate_voice_echo() -> MediaResult<()> {
         assert_eq!(hello.version, "2026.47.1.10");
         Box::new(LocalEngine {
             dispatcher: Dispatcher::default(),
+            tracker: Signaling::default(),
             control: control.take().unwrap(),
             reply: None,
         })
@@ -196,6 +199,20 @@ fn scpie_to_internal_pie_and_separate_voice_echo() -> MediaResult<()> {
         reply.strip_prefix(MARKER).unwrap(),
         br#"{"contentType":"app/pie","messageName":"instance","isIdRequest":true,"messageId":31,"wasSuccessful":true,"message":"offline"}"#,
     );
+
+    let acquire = frame(br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerAcquire","isEvent":true,"message":{"args_":{"instanceId":2,"accountObjectId":9}}}"#);
+    let begin = frame(br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerStartSignalingSession","messageId":40,"message":{"args_":{"instanceId":2,"callGuid":"","participantList":["fixture"]}}}"#);
+    let ack = frame(br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerStartSignalingSession","messageId":40,"wasSuccessful":true,"message":{"value":22}}"#);
+    for input in [acquire, begin] {
+        endpoint.receive(CHANNEL, &input)?;
+        assert!(matches!(
+            worker.try_recv()?,
+            Control::Lifecycle(Event::Handler { instance_id: 2, .. })
+        ));
+    }
+    // Synthetic acknowledgment. Its opaque value is independent of call ID 5.
+    endpoint.receive(CHANNEL, &ack)?;
+    assert!(worker.try_recv().is_err());
 
     // The viewer supplies an approved stream independently of PIE.
     let heard = Rc::new(Cell::new(false));

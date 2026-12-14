@@ -197,3 +197,33 @@ fn validate_extension_encoding_and_device_arguments() {
     ));
     assert_eq!(engine.queries.get(), 0);
 }
+
+#[test]
+fn tracked_batch_commits_both_histories_or_neither() {
+    let mut tracker = slimcore_core::signaling::Signaling::default();
+    let mut dispatcher = Dispatcher::default();
+    let acquire = r#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerAcquire","isEvent":true,"message":{"args_":{"instanceId":2,"accountObjectId":9}}}"#;
+    let engine = Engine::default();
+    assert!(matches!(
+        dispatcher.dispatch_tracked(&batch(&[INSTANCE, LEAVE]), &engine, &mut tracker),
+        Err(Error::Signaling(_))
+    ));
+    assert_eq!(engine.queries.get(), 0);
+    let input = batch(&[acquire, INSTANCE, LEAVE]);
+    let oversized = Engine {
+        instance: "x".repeat(MAX_REPLY_BYTES),
+        ..Engine::default()
+    };
+    assert!(matches!(
+        dispatcher.dispatch_tracked(&input, &oversized, &mut tracker),
+        Err(Error::ReplyLimit)
+    ));
+    assert_eq!(tracker.account(2), None);
+    assert_eq!(dispatcher.negotiation().instance_request(), None);
+    let (_, records) = dispatcher
+        .dispatch_tracked(&input, &engine, &mut tracker)
+        .unwrap();
+    assert_eq!(records.len(), 2);
+    assert_eq!(tracker.account(2), Some(9));
+    assert_eq!(dispatcher.negotiation().instance_request(), Some(7));
+}
