@@ -62,3 +62,13 @@ these paths with pie::audio_request. The flat audio_command form is retained
 for older local fixtures only.
 Live framing, signedness, defaults, result correlation, and order across the
 DVC are unverified. Do not enable endpoint readiness based on these fixtures.
+
+## ID query responses
+
+In the ccc26ccc engine, follow 0x1809bd414 to 0x1809bc16c (instance string),
+0x1809bbf48 (numeric namespace version) and 0x1809bc38c (method availability
+as the string "true" or "false"). Inspect pointer/length pairs from
+0x181032cc8 through 0x181032d48 for the field order. The optional xProps
+branch depends on a host callback. The 5bfe2087 dispatcher at 0x180973bc0
+has only instance and version. Check method availability against the active
+implementation and version before responding.
