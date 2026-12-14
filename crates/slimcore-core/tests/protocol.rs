@@ -388,3 +388,44 @@ fn native_pre_hello_pong() {
         br#"{"contentType":"scpie","messageName":"Pong","timestamp":42,"state":0}"#
     );
 }
+
+#[test]
+fn pie_audio_records_preserve_call_scope_and_device_selection() {
+    use slimcore_core::pie::{AudioCommand, CallKey, audio_command};
+    let call = CallKey {
+        instance_id: 7,
+        call_object_id: 42,
+    };
+    let device = br#"{"contentType":"app/pie","messageName":"SlimCorePIE.EngineSelectAudioDevices","args_":{"speaker":"out","microphone":"in"}}"#;
+    assert!(
+        matches!(audio_command(device), Ok(Some(AudioCommand::SelectDevices { microphone: Some(m), speaker: Some(s) })) if m == "in" && s == "out")
+    );
+    for method in ["StartAudio", "StopAudio", "Mute", "MuteSpeaker"] {
+        let record = format!(
+            r#"{{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerCall{method}","args_":{{"instanceId":7,"callObjectId":42,"isLocal":true,"mute":true}}}}"#
+        );
+        let command = audio_command(record.as_bytes()).unwrap().unwrap();
+        match (method, command) {
+            ("StartAudio", AudioCommand::Start(t)) | ("StopAudio", AudioCommand::Stop(t)) => {
+                assert!(t.call == call && t.is_local == Some(true));
+            }
+            (
+                "Mute",
+                AudioCommand::Mute {
+                    call: key,
+                    mute: true,
+                    ..
+                },
+            )
+            | (
+                "MuteSpeaker",
+                AudioCommand::MuteSpeaker {
+                    call: key,
+                    mute: true,
+                },
+            ) => assert!(key == call),
+            _ => panic!("unexpected audio command"),
+        }
+        assert!(audio_command(record.replace("\"instanceId\":7,", "").as_bytes()).is_err());
+    }
+}

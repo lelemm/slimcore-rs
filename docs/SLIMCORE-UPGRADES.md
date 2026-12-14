@@ -34,3 +34,25 @@ The addresses apply to the files in the pinned manifest. For a candidate, use th
 ## Initial comparison
 
 The workflow was exercised on Windows engine framework packages `2026.42.1.17` and `2026.47.1.11` on Linux. It reported `SlimCoreStartEx` moving from `0x180347010` to `0x18036d930`. All four scoped engine exports were found in both. An identical-input comparison reported no changes. This is evidence that the upgrade probe works on distinct builds. It leaves call interoperability to the runtime test.
+
+## PIE audio dispatch
+
+For the baseline engine with SHA-256 prefix `ccc26ccc`, run Zword
+`find-string` with the exact `SlimCorePIE.` name below. Inspect the data
+reference to the literal. The 24-byte record contains a name pointer,
+length and function pointer at offset 16. Follow the latter to the reader
+of `args_`, then to the field readers. These are image virtual addresses.
+
+| Method suffix | Entry | Argument reader | Observed keys |
+| --- | --- | --- | --- |
+| EngineSelectAudioDevices | 0x180133cc0 | 0x180197254 | microphone, speaker |
+| CallHandlerCallStartAudio | 0x180155d30 | 0x18018d94c | negotiationTag, isLocal, callObjectId |
+| CallHandlerCallStopAudio | 0x180157ae0 | 0x18018d94c | negotiationTag, isLocal, callObjectId |
+| CallHandlerCallMute | 0x1801345e0 | 0x18018cf1c | mute, causeId, callObjectId |
+| CallHandlerCallMuteSpeaker | 0x180137cf0 | 0x18018d148 | mute, callObjectId |
+
+The four call methods also read instanceId via 0x1801987e4. Compare the
+shared cache reader at 0x18018b940 when updating. The Rust decoder accepts
+a subset of these fields. The fixtures assume JSON objects under args_.
+Live framing, signedness, defaults, result correlation, and order across the
+DVC are unverified. Do not enable endpoint readiness based on these fixtures.

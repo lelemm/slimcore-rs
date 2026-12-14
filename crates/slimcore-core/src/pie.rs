@@ -39,6 +39,8 @@ pub enum Error {
     Sync,
     #[error("malformed PIE batch")]
     Batch(#[from] serde_json::Error),
+    #[error("malformed PIE audio command")]
+    Audio(#[source] serde_json::Error),
 }
 
 /// Scan the leading bytes only. Like the engine, this stops at the first
@@ -85,6 +87,68 @@ pub fn batch(payload: &[u8]) -> Result<Vec<&RawValue>, Error> {
         return Err(Error::Prefix);
     }
     Ok(serde_json::from_slice::<Batch>(payload)?.messages)
+}
+
+/// Audio operations recovered from the engine dispatcher. Only feed complete
+/// PIE records here after the enclosing transport has been identified.
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(tag = "messageName", content = "args_")]
+pub enum AudioCommand {
+    #[serde(rename = "SlimCorePIE.EngineSelectAudioDevices")]
+    SelectDevices {
+        microphone: Option<String>,
+        speaker: Option<String>,
+    },
+    #[serde(rename = "SlimCorePIE.CallHandlerCallStartAudio")]
+    Start(AudioTransition),
+    #[serde(rename = "SlimCorePIE.CallHandlerCallStopAudio")]
+    Stop(AudioTransition),
+    #[serde(rename = "SlimCorePIE.CallHandlerCallMute")]
+    Mute {
+        #[serde(flatten)]
+        call: CallKey,
+        mute: bool,
+        #[serde(rename = "causeId")]
+        cause_id: Option<String>,
+    },
+    #[serde(rename = "SlimCorePIE.CallHandlerCallMuteSpeaker")]
+    MuteSpeaker {
+        #[serde(flatten)]
+        call: CallKey,
+        mute: bool,
+    },
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CallKey {
+    pub instance_id: u32,
+    pub call_object_id: u32,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioTransition {
+    #[serde(flatten)]
+    pub call: CallKey,
+    pub is_local: Option<bool>,
+    pub negotiation_tag: Option<String>,
+}
+
+/// Ignore unrelated methods. Invalid known commands never produce a device action.
+/// IDs use the nonnegative subset of the two observed 32-bit fields.
+pub fn audio_command(record: &[u8]) -> Result<Option<AudioCommand>, Error> {
+    let header = header(record)?;
+    match header.name {
+        b"SlimCorePIE.EngineSelectAudioDevices"
+        | b"SlimCorePIE.CallHandlerCallStartAudio"
+        | b"SlimCorePIE.CallHandlerCallStopAudio"
+        | b"SlimCorePIE.CallHandlerCallMute"
+        | b"SlimCorePIE.CallHandlerCallMuteSpeaker" => serde_json::from_slice(record)
+            .map(Some)
+            .map_err(Error::Audio),
+        _ => Ok(None),
+    }
 }
 
 #[cfg(test)]

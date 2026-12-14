@@ -43,3 +43,10 @@ The Arch and Android smoke tests discard encoded microphone data locally
 and generate a separate stream of encoded silence for playback. The Opus
 profile is a local test choice. Teams codec negotiation, transport framing,
 and call setup still require verification. Keep media off the DVC.
+
+For an authorized local audio session, construct `voice::call::CallAudio`
+with a call key and opened devices on the media worker. Use
+`pie::audio_command` on a complete PIE record, check local policy, then
+apply the command. Selection and permission handling stay with the viewer.
+Stop releases both devices and ends that grant. A subsequent start requires
+a new grant. The synthetic echo test exercises this path without Teams.
