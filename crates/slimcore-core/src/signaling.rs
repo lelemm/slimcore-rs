@@ -483,7 +483,7 @@ impl Signaling {
         self.calls.retain(|(id, _), _| *id != instance);
     }
 
-    fn apply(&mut self, record: &Record) -> Result<(), Error> {
+    pub(crate) fn apply(&mut self, record: &Record) -> Result<(), Error> {
         match record {
             Record::Acquire {
                 instance_id,

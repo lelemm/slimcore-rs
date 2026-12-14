@@ -11,6 +11,7 @@ pub mod identity;
 pub mod ironrdp;
 #[cfg(feature = "keying")]
 pub mod keying;
+pub mod machine;
 pub mod media;
 pub mod negotiation;
 pub mod pie;

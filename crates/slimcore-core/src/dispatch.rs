@@ -3,7 +3,7 @@
 //!
 //! In MsTeamsPluginAvd.dll (370a59ef), the fallback at 0x1800168e0 copies
 //! the 16-byte input descriptor to 0x1800155d0, which forwards a copy to
-//! an indirect receiver. This leaves direct PIE JSON on the DVC a hypothesis.
+//! an indirect receiver. See docs/DVC-FRAMING.md for engine routing.
 //! The descriptor establishes no wire prefix.
 
 use crate::{
@@ -84,17 +84,10 @@ impl Dispatcher {
     }
 
     fn validate(payload: &[u8]) -> Result<Vec<Action>, Error> {
-        if payload.len() > MAX_BYTES {
-            return Err(Error::InputLimit);
-        }
-        // serde_json can skip invalid UTF-8 in ignored extension values.
-        let text = std::str::from_utf8(payload)?;
-        let actions = if payload.starts_with(pie::BATCH) {
-            serde_json::from_str::<Batch>(text)?.messages
-        } else {
-            parse(payload)?.into_iter().collect()
-        };
-        Ok(actions)
+        records(payload)?
+            .into_iter()
+            .filter_map(|raw| parse(raw).transpose())
+            .collect()
     }
 
     fn finish(
@@ -145,7 +138,7 @@ fn present<'de, D: de::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     de::IgnoredAny::deserialize(d).map(|_| true)
 }
 
-fn parse(record: &[u8]) -> Result<Option<Action>, Error> {
+pub(crate) fn parse(record: &[u8]) -> Result<Option<Action>, Error> {
     pie::header(record)?;
     let envelope: Record = serde_json::from_slice(record)?;
     if envelope.response || envelope.sync {
@@ -157,39 +150,49 @@ fn parse(record: &[u8]) -> Result<Option<Action>, Error> {
     Ok(pie::audio_request(record)?.map(Action::Audio))
 }
 
+pub(crate) fn records(payload: &[u8]) -> Result<Vec<&[u8]>, Error> {
+    if payload.len() > MAX_BYTES {
+        return Err(Error::InputLimit);
+    }
+    let text = std::str::from_utf8(payload)?;
+    if payload.starts_with(pie::BATCH) {
+        Ok(serde_json::from_str::<Batch>(text)?.messages)
+    } else {
+        Ok(vec![payload])
+    }
+}
+
 #[derive(Deserialize)]
 struct Batch<'a> {
     #[serde(rename = "contentType")]
     _content: &'a str,
     #[serde(deserialize_with = "members")]
-    messages: Vec<Action>,
+    messages: Vec<&'a [u8]>,
 }
 
 // Limit members during decoding, including ignored records. Borrow their
 // exact bytes so routing still observes field order and duplicate keys.
-fn members<'de, D: de::Deserializer<'de>>(d: D) -> Result<Vec<Action>, D::Error> {
+fn members<'de, D: de::Deserializer<'de>>(d: D) -> Result<Vec<&'de [u8]>, D::Error> {
     struct Members;
     impl<'de> de::Visitor<'de> for Members {
-        type Value = Vec<Action>;
+        type Value = Vec<&'de [u8]>;
 
         fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
             write!(f, "at most {MAX_RECORDS} PIE records")
         }
 
-        fn visit_seq<S: de::SeqAccess<'de>>(self, mut seq: S) -> Result<Vec<Action>, S::Error> {
-            let mut actions = Vec::new();
+        fn visit_seq<S: de::SeqAccess<'de>>(self, mut seq: S) -> Result<Vec<&'de [u8]>, S::Error> {
+            let mut records = Vec::new();
             for _ in 0..MAX_RECORDS {
                 let Some(raw) = seq.next_element::<&serde_json::value::RawValue>()? else {
-                    return Ok(actions);
+                    return Ok(records);
                 };
-                if let Some(action) = parse(raw.get().as_bytes()).map_err(de::Error::custom)? {
-                    actions.push(action);
-                }
+                records.push(raw.get().as_bytes());
             }
             if seq.next_element::<de::IgnoredAny>()?.is_some() {
                 return Err(de::Error::invalid_length(MAX_RECORDS + 1, &self));
             }
-            Ok(actions)
+            Ok(records)
         }
     }
     d.deserialize_seq(Members)

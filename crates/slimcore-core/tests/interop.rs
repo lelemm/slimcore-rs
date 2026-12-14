@@ -5,14 +5,12 @@
 #![cfg(feature = "srtp")]
 
 use slimcore_core::{
-    dispatch::{Action, Dispatcher},
-    endpoint::{Endpoint, Engine},
-    identity::Identity,
+    endpoint::Endpoint,
+    machine::{Machine, ResultKind, Work},
     media::{AudioFormat, MediaResult, Microphone, Speaker},
-    negotiation::Event,
-    pie::{AudioCommand, CallKey},
-    protocol::{Capabilities, EngineInfo, State},
-    signaling::Signaling,
+    pie::CallKey,
+    protocol::State,
+    signaling::Record,
     transport::ChannelEndpoint,
     voice::{
         FRAME, MONO,
@@ -20,84 +18,13 @@ use slimcore_core::{
         session::VoiceSession,
     },
 };
-use std::{cell::Cell, io, rc::Rc, sync::mpsc, task::Poll, time::Duration};
+use std::{cell::Cell, rc::Rc, sync::mpsc, time::Duration};
 
 const CHANNEL: u32 = 1;
 
-enum Control {
-    Lifecycle(Event),
-    Audio(AudioCommand),
-}
-
-struct LocalEngine {
-    dispatcher: Dispatcher,
-    tracker: Signaling,
-    control: mpsc::Sender<Control>,
-    reply: Option<Vec<u8>>,
-}
-
-struct TestIdentity;
-impl Identity for TestIdentity {
-    fn instance(&self) -> Option<&str> {
-        Some("offline")
-    }
-    fn version(&self, _: &str) -> Option<f64> {
-        None
-    }
-    fn has_method(&self, _: &str) -> Option<bool> {
-        None
-    }
-}
-
-impl Engine for LocalEngine {
-    fn poll_start(&mut self) -> Poll<io::Result<EngineInfo>> {
-        Poll::Ready(Ok(EngineInfo {
-            platform: "fixture".into(),
-            vdi_vendor: 0,
-            rd_client_version: String::new(),
-            rd_client_product_name: String::new(),
-            rd_client_process_name: String::new(),
-            rd_client_sandboxed: false,
-            client_os_version: String::new(),
-            node_id: None,
-            version: "local".into(),
-            caps: Capabilities {
-                screen_share_fallback: true,
-                content_protection: false,
-                content_protection_events: false,
-            },
-            plugin_version: String::new(),
-            sc_platform: "fixture".into(),
-            is_seamless: false,
-        }))
-    }
-
-    fn connection_status(&self) -> bool {
-        true
-    }
-
-    fn receive(&mut self, record: &[u8]) -> io::Result<()> {
-        let (actions, _) = self
-            .dispatcher
-            .dispatch_tracked(record, &TestIdentity, &mut self.tracker)
-            .map_err(io::Error::other)?;
-        for action in actions {
-            match action {
-                Action::Negotiation(Event::IdRequest { .. }) => (),
-                Action::Negotiation(event) => self.control.send(Control::Lifecycle(event)).unwrap(),
-                Action::Reply(reply) => assert!(self.reply.replace(reply).is_none()),
-                Action::Audio(request) => {
-                    self.control.send(Control::Audio(request.command)).unwrap()
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn poll_outbound(&mut self) -> io::Result<Option<Vec<u8>>> {
-        Ok(self.reply.take())
-    }
-}
+#[path = "support/local_engine.rs"]
+mod local_engine;
+use local_engine::LocalEngine;
 
 struct Tone;
 impl Microphone for Tone {
@@ -159,12 +86,9 @@ fn scpie_to_internal_pie_and_separate_voice_echo() -> MediaResult<()> {
     let mut endpoint = Endpoint::new(move |id, hello| {
         assert_eq!(id, CHANNEL);
         assert_eq!(hello.version, "2026.47.1.10");
-        Box::new(LocalEngine {
-            dispatcher: Dispatcher::default(),
-            tracker: Signaling::default(),
+        Box::new(Machine::new(LocalEngine {
             control: control.take().unwrap(),
-            reply: None,
-        })
+        }))
     });
     endpoint.open(CHANNEL)?;
     endpoint.receive(
@@ -206,14 +130,26 @@ fn scpie_to_internal_pie_and_separate_voice_echo() -> MediaResult<()> {
     ]
     .concat();
     endpoint.receive(CHANNEL, &batch)?;
-    for _ in 0..2 {
-        assert!(matches!(
-            worker.try_recv()?,
-            Control::Lifecycle(Event::Handler { instance_id: 2, .. })
-        ));
-    }
-    // Synthetic acknowledgment. Its opaque value is independent of call ID 5.
+    assert!(matches!(
+        worker.try_recv()?,
+        Work::Lifecycle {
+            record: Record::Acquire { instance_id: 2, .. },
+            completion: None,
+            ..
+        }
+    ));
+    let Work::Lifecycle {
+        completion: Some(started),
+        ..
+    } = worker.try_recv()?
+    else {
+        panic!("expected start")
+    };
+    // A peer reply cannot complete a locally assigned request.
     endpoint.receive(CHANNEL, ack)?;
+    assert!(endpoint.poll_outbound()?.is_none());
+    assert!(started.finish(ResultKind::Session(22)));
+    assert_eq!(outbound(&mut endpoint), ack);
     assert!(worker.try_recv().is_err());
 
     // The viewer supplies an approved stream independently of PIE.
@@ -231,9 +167,10 @@ fn scpie_to_internal_pie_and_separate_voice_echo() -> MediaResult<()> {
     assert_eq!(voice.capture(Duration::ZERO, |_| panic!())?, 0);
     let start = br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerCallStartAudio","messageId":32,"message":{"args_":{"instanceId":2,"callObjectId":5}}}"#;
     endpoint.receive(CHANNEL, start)?;
-    let Control::Audio(command) = worker.try_recv()? else {
+    let Work::Audio(request) = worker.try_recv()? else {
         panic!("expected audio command")
     };
+    let command = request.command;
     assert!(voice.apply(&command)?);
     for tick in 0..10 {
         let now = Duration::from_millis(tick * 10);
@@ -253,10 +190,18 @@ fn scpie_to_internal_pie_and_separate_voice_echo() -> MediaResult<()> {
 
     let leave = br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerLeaveCall","messageId":33,"message":{"args_":{"instanceId":2,"callObjectId":5}}}"#;
     endpoint.receive(CHANNEL, leave)?;
-    let Control::Lifecycle(event) = worker.try_recv()? else {
+    let Work::Lifecycle {
+        event,
+        completion: Some(left),
+        ..
+    } = worker.try_recv()?
+    else {
         panic!("expected lifecycle event")
     };
     voice.observe(&event);
+    assert!(left.finish(ResultKind::Acknowledged));
+    let reply: serde_json::Value = serde_json::from_slice(&outbound(&mut endpoint))?;
+    assert_eq!(reply["messageId"], 33);
     assert!(voice.stats().is_none());
     assert_eq!(voice.capture(Duration::ZERO, |_| panic!())?, 0);
     assert!(!voice.apply(&command)?);

@@ -88,7 +88,7 @@ Check that invalid batches cannot advance either history. Preserve separate
 fixtures for changed field types or method sets.
 
 ```sh
-cargo test --locked -p slimcore-core --all-features --test scpie --test signaling --test dispatch --test interop
+cargo test --locked -p slimcore-core --all-features --test scpie --test signaling --test dispatch --test machine --test interop
 cargo test --locked -p slimcore-core --all-features --test scpie -- --ignored
 ```
 

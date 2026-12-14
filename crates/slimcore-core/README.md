@@ -139,8 +139,43 @@ For passive observation, create a fresh `negotiation::Negotiation` per engine op
 `observe` on complete PIE records or batches to track scoped lifecycle
 events. Pass ID events to `identity::reply` with the running engine's own
 identity. A missing answer leaves the request unresolved. The helpers
-operate on internal PIE records. The outer framing after ClientHello,
-service signaling and media parameter exchange remain unverified.
+operate on complete PIE records. The [engine trace](../../docs/DVC-FRAMING.md)
+supports direct JSON. The first live request, service signaling and media
+parameter exchange remain unverified.
+
+## Active PIE state machine
+
+Return a fresh `Box::new(machine::Machine::new(runtime))` from the
+`Endpoint::new` factory for each VMHello. The viewer supplies a nonblocking
+`machine::Runtime` and its `Identity`. The machine needs no Cargo features.
+
+| State or input | Transition |
+| --- | --- |
+| Starting | Wait for the runtime's actual startup result. Only a running backend may provide EngineInfo. Endpoint validates it and serializes ClientHello. |
+| ID requests | Answer from the runtime in request order. No assumed order between instance, version and check/method. |
+| Acquire | Replace that handler and revoke its outstanding completions. |
+| Start or Join | Require an acquired handler. Keep the prior session until a successful local completion provides an opaque value. |
+| Answer, Accept, Update, Leave, EndForAll | Track independently by method and message ID. Incoming calls need no prior outbound Start. |
+| Audio | Deliver typed commands to the viewer. Call-specific commands require an acquired handler. The viewer must check the live call and device consent. |
+| Release | Remove that handler and its pending work. |
+| Invalid transition, failed submission or abandoned completion | Enter Failed, discard pending replies and propagate an error. Endpoint drops the operation. |
+| VMGoodbye, replacement or DVC close | Endpoint drops the machine. The runtime must cancel all work and release devices. |
+
+`Runtime::submit` receives an ordered batch after validation. For a
+signaling request, keep its single-use `Completion` until the executor
+has an actual result. Call `finish` and wake the session loop to drain
+`poll_outbound`. The runtime owns execution timeouts. Reacquisition or
+release disconnects old completions even if every numeric ID repeats.
+Received replies cannot confirm local work. Handler failures use the
+embedded errorCause path. An envelope success flag alone cannot establish
+a successful operation.
+
+These are local execution rules for the subset in
+[signaling.rs](src/signaling.rs). The response encoder uses the recovered
+field shapes and has only been checked against the Rust parser. Sync routes,
+unknown methods and audio acknowledgments have no generated response.
+No Teams service runtime ships with this adapter. Keep VoiceOpening in
+preflight until that runtime exists.
 
 Enable `srtp` for `voice::session::VoiceSession`. Construct a fresh
 `RtpTransport::aes128_gcm` with negotiated directions, SSRCs, starting
@@ -173,8 +208,9 @@ cargo test --locked -p slimcore-core --features keying --test voice_session --te
 cargo test --locked -p slimcore-core --features srtp --test interop
 ```
 
-The interop test uses a synthetic engine and a test-only marker to bridge
-DVC and PIE. Never send that marker on a live channel.
+The interop test runs Machine with a synthetic runtime, direct PIE messages
+and a separate in-memory Opus/SRTP stream. The HIRD CI fixture retains
+its private test marker.
 
 ## Viewer preflight and CI
 
