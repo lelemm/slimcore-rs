@@ -1,6 +1,8 @@
 //! Native PipeWire streams for the user's desktop session.
 #![cfg(target_os = "linux")]
 
+mod default_route;
+pub use default_route::DefaultRouteBackend;
 mod format;
 mod graph;
 mod worker;

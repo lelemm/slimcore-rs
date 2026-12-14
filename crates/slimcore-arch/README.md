@@ -19,3 +19,14 @@ Pass `None` for the default route or the `Device.id` from the latest device quer
 Each open operation waits for format negotiation and the first valid buffer on a dedicated thread. Dropping the handle stops the thread and releases the stream. Playback applies backpressure and fills underruns with silence. Full capture queues drop new buffers. Video timestamps use the local monotonic clock and start at the first frame. The backend supports local media streams.
 
 To test only the camera with local transcoding, run `cargo run --release --locked -p slimcore-arch --example video_smoke`. The example converts 30 MJPEG frames to H.264, decodes them to RGBA, and checks dimensions and timestamps. It discards all frames in memory.
+
+## Capture consent on older session managers
+
+WirePlumber 0.4.8 can fall back to a different source. If a device selection
+is a consent boundary, use `DefaultRouteBackend::default()`. It lists only
+speakers and rejects every named capture request before contacting PipeWire.
+Offer the system default separately. After explicit per-call consent set
+`allow_default_microphone` or `allow_default_camera` and pass `None` for
+that stream. Never translate an existing device selection to `None`.
+The default may change during the call. Drop the open streams on revocation,
+viewer switch or teardown. Changing a flag affects future opens only.
