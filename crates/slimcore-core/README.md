@@ -192,3 +192,18 @@ Enable `fixture` only in an isolated test build. Use
 to exercise the relay without Microsoft software. After shutdown,
 `Controls::verify_echo` checks recorded commands against an in-memory
 Opus/SRTP echo. The synthetic engine cannot establish live compatibility.
+
+### Structural diagnostics
+
+Read `VoiceOpening::trace()` after close and before reusing an opening.
+The ring keeps the most recent 64 events. Include `dropped_events()` when
+reporting an incomplete sequence. Events contain elapsed monotonic time
+since open, stage, byte count and local outcome. No packet data is retained
+in the trace. A zero-byte transition represents local work.
+
+`PongDequeued` means the viewer took a response for delivery. Measure
+delivery and the remote close separately in the relay. A sequence of
+`Received(VmHello)`, `EngineStartBlocked`, `CloseRequested`, `Closed`
+establishes local unavailability before an offer. It says nothing about
+whether the service accepts Opus. Observe any return to ordinary Teams
+audio independently on the remote desktop.

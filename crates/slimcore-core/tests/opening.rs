@@ -47,3 +47,55 @@ fn local_failures_are_bounded() -> Result<(), OpeningError> {
     assert_eq!(ep.stats().outcome, Some(Outcome::QueueFull));
     Ok(())
 }
+
+#[test]
+fn trace_preserves_order_across_teardown_without_peer_content() -> Result<(), OpeningError> {
+    let mut ep = VoiceOpening::new();
+    ep.open(10)?;
+    ep.receive(10, PING)?;
+    let pong = ep.poll_outbound()?.unwrap();
+    let hello = br#"{"contentType":"scpie","messageName":"VMHello","version":"2026.47.1.1","requestId":123,"unknown":"PRIVATE_TEST_VALUE"}"#;
+    ep.receive(10, hello)?;
+    assert_eq!(ep.poll_close()?, Some(10));
+    ep.close(10)?;
+    let events: Vec<_> = ep.trace().copied().collect();
+    assert_eq!(
+        events.iter().map(|e| e.stage).collect::<Vec<_>>(),
+        [
+            Stage::Opened,
+            Stage::Received(MessageClass::Ping),
+            Stage::PongDequeued,
+            Stage::Received(MessageClass::VmHello),
+            Stage::EngineStartBlocked,
+            Stage::CloseRequested,
+            Stage::Closed
+        ]
+    );
+    assert_eq!(events[2].bytes, pong.payload.len());
+    assert_eq!(events[3].bytes, hello.len());
+    assert!(events.windows(2).all(|w| w[0].elapsed <= w[1].elapsed));
+    assert_eq!(events[4].outcome, Some(Outcome::EngineUnavailable));
+    assert!(!format!("{events:?}").contains("PRIVATE_TEST_VALUE"));
+    ep.open(10)?;
+    assert_eq!(ep.trace().count(), 1);
+    assert_eq!(ep.stats(), OpeningStats::default());
+    Ok(())
+}
+
+#[test]
+fn trace_is_bounded_even_when_heartbeat_replies_are_drained() -> Result<(), OpeningError> {
+    let mut ep = VoiceOpening::new();
+    ep.open(2)?;
+    for _ in 0..100 {
+        ep.receive(2, PING)?;
+        ep.poll_outbound()?;
+    }
+    ep.close(2)?;
+    assert_eq!(ep.poll_close()?, None);
+    assert_eq!(ep.trace().count(), 64);
+    assert_eq!(ep.dropped_events(), 138);
+    assert_eq!(ep.trace().last().unwrap().stage, Stage::Closed);
+    ep.open(2)?;
+    assert_eq!(ep.dropped_events(), 0);
+    Ok(())
+}
