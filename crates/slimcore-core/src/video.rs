@@ -5,6 +5,7 @@
 
 #[cfg(feature = "srtp")]
 pub mod network;
+pub mod playout;
 
 use crate::media::{Camera, MediaResult, PixelFormat, VideoFormat, VideoFrame};
 use openh264::{
@@ -152,6 +153,15 @@ impl Downlink {
     /// Consume one complete access unit. Stale packets or units with no
     /// displayable image return None. Supply only the negotiated profile.
     pub fn decode(&mut self, packet: Packet) -> MediaResult<Option<DisplayFrame>> {
+        self.decode_into(packet, Vec::new())
+    }
+
+    /// Reuse a viewer buffer after presentation. The decoder overwrites every pixel.
+    pub fn decode_into(
+        &mut self,
+        packet: Packet,
+        mut rgba: Vec<u8>,
+    ) -> MediaResult<Option<DisplayFrame>> {
         let Packet { timestamp, bytes } = packet;
         if self.last.is_some_and(|last| timestamp <= last) {
             return Ok(None);
@@ -166,7 +176,12 @@ impl Downlink {
         };
         let (width, height) = image.dimensions();
         check_size(width, height)?;
-        let mut rgba = vec![0; width * height * 4];
+        let size = width * height * 4;
+        if rgba.capacity() < size {
+            rgba = vec![0; size];
+        } else {
+            rgba.resize(size, 0);
+        }
         image.write_rgba8(&mut rgba);
         self.last = Some(timestamp);
         Ok(Some(DisplayFrame {

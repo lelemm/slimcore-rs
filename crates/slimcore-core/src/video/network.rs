@@ -114,6 +114,11 @@ impl VideoTransport {
     /// Receive in sequence order. Discard incomplete frames on gaps, resuming
     /// at the next timestamp. Presentation time starts at the first arrival's RTP timestamp.
     pub fn receive(&mut self, data: &[u8]) -> MediaResult<Option<Packet>> {
+        Ok(self.receive_timed(data)?.map(|(_, packet)| packet))
+    }
+
+    /// Return the authenticated sender RTP timestamp for cross-stream scheduling.
+    pub fn receive_timed(&mut self, data: &[u8]) -> MediaResult<Option<(u32, Packet)>> {
         if data.len() > MAX_DATAGRAM {
             return Err("oversize video datagram".into());
         }
@@ -163,12 +168,15 @@ impl VideoTransport {
             return Ok(None);
         }
         self.damaged = true; // No further packets belong to a completed timestamp.
-        let timestamp = Duration::from_secs(self.ticks / CLOCK)
+        let relative = Duration::from_secs(self.ticks / CLOCK)
             + Duration::from_nanos((self.ticks % CLOCK) * 1_000_000_000 / CLOCK);
-        Ok(Some(Packet {
+        Ok(Some((
             timestamp,
-            bytes: std::mem::take(&mut self.frame),
-        }))
+            Packet {
+                timestamp: relative,
+                bytes: std::mem::take(&mut self.frame),
+            },
+        )))
     }
 
     fn append(&mut self, payload: &[u8]) -> bool {

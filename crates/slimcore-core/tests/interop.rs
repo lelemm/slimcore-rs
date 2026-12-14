@@ -5,11 +5,12 @@
 #![cfg(feature = "srtp")]
 
 use slimcore_core::{
+    dispatch::{Action, Dispatcher},
     endpoint::{Endpoint, Engine},
-    identity::{self, Identity},
+    identity::Identity,
     media::{AudioFormat, MediaResult, Microphone, Speaker},
-    negotiation::{Event, Negotiation},
-    pie::{self, AudioCommand, CallKey},
+    negotiation::Event,
+    pie::{AudioCommand, CallKey},
     protocol::{Capabilities, EngineInfo, State},
     transport::ChannelEndpoint,
     voice::{
@@ -34,12 +35,13 @@ enum Control {
 }
 
 struct LocalEngine {
-    observer: Negotiation,
+    dispatcher: Dispatcher,
     control: mpsc::Sender<Control>,
     reply: Option<Vec<u8>>,
 }
 
-impl Identity for LocalEngine {
+struct TestIdentity;
+impl Identity for TestIdentity {
     fn instance(&self) -> Option<&str> {
         Some("offline")
     }
@@ -80,15 +82,19 @@ impl Engine for LocalEngine {
 
     fn receive(&mut self, payload: &[u8]) -> io::Result<()> {
         let record = payload.strip_prefix(MARKER).expect("test frame");
-        for event in self.observer.observe(record).map_err(io::Error::other)? {
-            if let Some(reply) = identity::reply(&event, self)? {
-                assert!(self.reply.replace(frame(&reply)).is_none());
-            } else {
-                self.control.send(Control::Lifecycle(event)).unwrap();
+        for action in self
+            .dispatcher
+            .dispatch(record, &TestIdentity)
+            .map_err(io::Error::other)?
+        {
+            match action {
+                Action::Negotiation(Event::IdRequest { .. }) => (),
+                Action::Negotiation(event) => self.control.send(Control::Lifecycle(event)).unwrap(),
+                Action::Reply(reply) => assert!(self.reply.replace(frame(&reply)).is_none()),
+                Action::Audio(request) => {
+                    self.control.send(Control::Audio(request.command)).unwrap()
+                }
             }
-        }
-        if let Some(request) = pie::audio_request(record).map_err(io::Error::other)? {
-            self.control.send(Control::Audio(request.command)).unwrap();
         }
         Ok(())
     }
@@ -159,7 +165,7 @@ fn scpie_to_internal_pie_and_separate_voice_echo() -> MediaResult<()> {
         assert_eq!(id, CHANNEL);
         assert_eq!(hello.version, "2026.47.1.10");
         Box::new(LocalEngine {
-            observer: Negotiation::default(),
+            dispatcher: Dispatcher::default(),
             control: control.take().unwrap(),
             reply: None,
         })

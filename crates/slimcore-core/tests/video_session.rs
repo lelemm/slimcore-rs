@@ -1,10 +1,13 @@
 #![cfg(all(feature = "video", feature = "srtp"))]
 use slimcore_core::{
+    avsync::{Stream, Timeline},
     media::{MediaResult, PixelFormat, VideoFormat, VideoFrame},
+    video::playout::Playout,
     video::{
         Downlink, Packet, Uplink,
         network::{MAX_DATAGRAM, VideoTransport},
     },
+    viewer::{Presentation, Viewer},
     voice::network::{RtpConfig, SrtpKey},
 };
 use std::{net::UdpSocket, time::Duration};
@@ -47,6 +50,18 @@ fn synthetic_camera_to_rgba_over_encrypted_udp() -> MediaResult<()> {
         pixel_format: PixelFormat::I420,
     })?;
     let mut decoder = Downlink::new()?;
+    let mut viewer = Viewer::new(std::sync::Arc::new(|| {}));
+    let mut playout = Playout::new(viewer.start(1).unwrap());
+    let latency = Duration::from_millis(30);
+    let mut timeline = Timeline::new(
+        Duration::ZERO,
+        Duration::ZERO,
+        latency,
+        Duration::from_millis(20),
+    );
+    timeline.anchor(Stream::Video, u32::MAX - 20, Duration::ZERO)?;
+    timeline.anchor(Stream::Audio, 0, Duration::ZERO)?;
+    let mut allocation = None;
     let mut count = 0;
     for i in 0..2 {
         let timestamp = Duration::from_millis(i * 40);
@@ -60,16 +75,31 @@ fn synthetic_camera_to_rgba_over_encrypted_udp() -> MediaResult<()> {
             a.send(data)?;
             let mut buf = [0; MAX_DATAGRAM + 1];
             let len = b.recv(&mut buf)?;
-            if let Some(packet) = rx.receive(&buf[..len])? {
+            if let Some((rtp, packet)) = rx.receive_timed(&buf[..len])? {
                 assert!(decoded.is_none());
-                decoded = decoder.decode(packet)?;
+                let frame = decoder
+                    .decode_into(packet, playout.take_buffer())?
+                    .ok_or("decoder skipped picture")?;
+                decoded = Some((rtp, frame));
             }
             count += 1;
             Ok(())
         })?;
-        let image = decoded.ok_or("missing decoded image")?;
+        let (rtp, frame) = decoded.ok_or("missing decoded image")?;
+        assert_eq!(timeline.observe_pair((i * 1920) as u32, rtp)?, 0);
+        playout.submit(rtp, frame);
+        assert_eq!(playout.poll(&timeline, timestamp)?, Some(latency));
+        assert_eq!(playout.poll(&timeline, timestamp + latency)?, None);
+        let Some(Presentation::Frame(image)) = viewer.take() else {
+            panic!("missing presentation")
+        };
+        assert_eq!(
+            image.rgba.as_ptr(),
+            *allocation.get_or_insert(image.rgba.as_ptr())
+        );
         assert_eq!(image.timestamp, timestamp);
         assert_eq!(image.rgba.len(), 320 * 240 * 4);
+        viewer.recycle(1, image.rgba);
     }
     assert!(count > 4);
     Ok(())
