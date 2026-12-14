@@ -22,7 +22,9 @@ features. Local tests exercise PIE dispatch, codec selection, a DTLS
 handshake, encrypted Opus over UDP, H.264 playback and frame delivery to a
 viewer. They use synthetic peers and locally supplied stream parameters.
 
-A live call still needs verified post-handshake framing, Teams service
+The [Windows callback trace](docs/DVC-FRAMING.md) supports direct PIE
+records and batches after startup. A live call still needs confirmation
+of the initial exchange, Teams service
 signaling, peer authentication and route selection through ICE or a relay.
 The current tests do not establish which media profile Teams will select.
 

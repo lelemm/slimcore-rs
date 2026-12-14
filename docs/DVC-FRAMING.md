@@ -4,8 +4,8 @@ The Windows AVD plug-in relays one opaque byte span per call between
 `com.microsoft.rdc.dvc.cpc.1` and the local SlimCore host on the RPC route
 described below. The plug-in also handles its own control messages, including
 `ClientHello` and `Pong`. The static trace establishes the relay boundaries
-and the arguments at each handoff. The engine's message format, the first
-engine payload after a successful `ClientHello`, and the ordering of runtime
+and the arguments at each handoff. The engine accepts direct PIE records on the traced path. The first
+engine payload after a successful `ClientHello` and the ordering of runtime
 traffic remain unverified.
 
 ## Inputs and reproduction
@@ -14,6 +14,7 @@ traffic remain unverified.
 | --- | --- | --- |
 | `MsTeamsPluginAvd.dll` | `2026.42.01.9` | `370a59efe39c45d61bc0fb99ca02eaa1695b55fcd5438b1317fb699609354d74` |
 | `MsTeamsVdi.exe` | `2026.47.01.10` | `1d914c5dc67b2b2edae4bf44b6379da5e1f14337b2ae8676d0d0becd386ae7fc` |
+| `SlimCoreVdi.dll` | package `2026.47.1.11` | `ccc26cccfb598b581066b7c6b8bbefb866ce1bc709c329d125bb4363c48b1230` |
 
 Addresses are preferred PE virtual addresses for these binaries. With local
 paths in `plugin` and `host`, use Zword 0.2.2 (commit `026c080ccff0`) and
@@ -113,3 +114,40 @@ and passes the serialized string's data pointer and length to its
 control writer at `0x180015c44`. This writer is supplied with vtable
 `0x18006ec38` at `0x180001e3b`, whose invoke slot selects
 `0x180004fb0` and calls the same channel API at `0x180004fcd`.
+
+## From the host callback to the engine parser
+
+For a new build, start from the engine export `SlimCoreStartEx`
+(`0x18036d930`). Follow the virtual calls by slot and recheck the literal
+bytes. Addresses below are for the engine unless marked as host.
+
+1. The host transport table pairs callback registration at offset +8
+   (host `0x140007770`, calling `0x140006cb8`) with Send at +16
+   (host `0x140007720`). Engine setup through `0x180299088`,
+   `0x180298f70` and `0x180298e0c` installs a callable with table
+   `0x180f38b28` via the registration slot.
+2. The callable at `0x18029b240` copies the incoming span into a string.
+   Follow the queued task constructed at `0x180293ca0`, table
+   `0x180f387f8`, to `0x18029f2d0` and then `0x18029832c`.
+   This routine searches for `{"contentType":"app/pie","messageName":"`
+   and `syncId":`. Inspect the 32 bytes at `0x180f38c00` and the
+   immediate constants that complete the strings.
+3. The sync branch uses slot +0x80 of table `0x180f392b8`
+   (`0x1802aaaf0` to `0x1809be610`). The ordinary branch uses +0x78
+   (`0x1802aaa20` to `0x1809be3f4` and `0x1809be428`). The latter
+   forwards the entire view to the dispatcher at `0x1809be8e8`.
+   Check the prefix parser at `0x1809bf104`, batch splitting at
+   `0x1809be824` and ID handling at `0x1809bd414`.
+4. On output, the callable at `0x18036d6e0` (table `0x180f45d78`)
+   passes string data and length to the transport Send slot.
+
+These paths support testing a complete `app/pie` or `app/piebatch` JSON
+record directly in a DVC message. No extra envelope was found on this
+route. The ID handler recognizes `instance`, `version` and `check/method`.
+It does not establish which the remote application sends first. A sync
+branch in the native engine also does not imply Rust supports sync replies.
+
+`cargo test --locked -p slimcore-core --features srtp --test interop`
+exercises a raw instance request and correlated reply, then a batch of
+two handler messages. Startup, identity, sequence and call parameters
+are synthetic. The separate HIRD CI fixture retains its test-only marker.

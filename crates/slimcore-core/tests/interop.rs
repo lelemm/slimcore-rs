@@ -23,12 +23,6 @@ use slimcore_core::{
 use std::{cell::Cell, io, rc::Rc, sync::mpsc, task::Poll, time::Duration};
 
 const CHANNEL: u32 = 1;
-// Require a synthetic marker so the test cannot imply raw PIE is the DVC format.
-const MARKER: &[u8] = b"test-only\0";
-
-fn frame(record: &[u8]) -> Vec<u8> {
-    [MARKER, record].concat()
-}
 
 enum Control {
     Lifecycle(Event),
@@ -82,8 +76,7 @@ impl Engine for LocalEngine {
         true
     }
 
-    fn receive(&mut self, payload: &[u8]) -> io::Result<()> {
-        let record = payload.strip_prefix(MARKER).expect("test frame");
+    fn receive(&mut self, record: &[u8]) -> io::Result<()> {
         let (actions, _) = self
             .dispatcher
             .dispatch_tracked(record, &TestIdentity, &mut self.tracker)
@@ -92,7 +85,7 @@ impl Engine for LocalEngine {
             match action {
                 Action::Negotiation(Event::IdRequest { .. }) => (),
                 Action::Negotiation(event) => self.control.send(Control::Lifecycle(event)).unwrap(),
-                Action::Reply(reply) => assert!(self.reply.replace(frame(&reply)).is_none()),
+                Action::Reply(reply) => assert!(self.reply.replace(reply).is_none()),
                 Action::Audio(request) => {
                     self.control.send(Control::Audio(request.command)).unwrap()
                 }
@@ -185,33 +178,42 @@ fn scpie_to_internal_pie_and_separate_voice_echo() -> MediaResult<()> {
 
     endpoint.receive(CHANNEL, include_bytes!("fixtures/vmhello.json"))?;
     // While the engine is loading, the same query must produce no reply.
-    let query = frame(br#"{"contentType":"app/pie","messageName":"instance","isIdRequest":true,"messageId":31,"message":null}"#);
-    endpoint.receive(CHANNEL, &query)?;
+    let query = br#"{"contentType":"app/pie","messageName":"instance","isIdRequest":true,"messageId":31,"message":null}"#;
+    endpoint.receive(CHANNEL, query)?;
     let hello: serde_json::Value = serde_json::from_slice(&outbound(&mut endpoint))?;
     assert_eq!(hello["messageName"], "ClientHello");
     assert_eq!(hello["requestId"], 7);
     assert_eq!(hello["version"], "local");
     assert!(endpoint.poll_outbound()?.is_none());
 
-    endpoint.receive(CHANNEL, &query)?;
+    endpoint.receive(CHANNEL, query)?;
     let reply = outbound(&mut endpoint);
     assert_eq!(
-        reply.strip_prefix(MARKER).unwrap(),
+        reply.as_slice(),
         br#"{"contentType":"app/pie","messageName":"instance","isIdRequest":true,"messageId":31,"wasSuccessful":true,"message":"offline"}"#,
     );
 
-    let acquire = frame(br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerAcquire","isEvent":true,"message":{"args_":{"instanceId":2,"accountObjectId":9}}}"#);
-    let begin = frame(br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerStartSignalingSession","messageId":40,"message":{"args_":{"instanceId":2,"callGuid":"","participantList":["fixture"]}}}"#);
-    let ack = frame(br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerStartSignalingSession","messageId":40,"wasSuccessful":true,"message":{"value":22}}"#);
-    for input in [acquire, begin] {
-        endpoint.receive(CHANNEL, &input)?;
+    let acquire = br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerAcquire","isEvent":true,"message":{"args_":{"instanceId":2,"accountObjectId":9}}}"#;
+    let begin = br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerStartSignalingSession","messageId":40,"message":{"args_":{"instanceId":2,"callGuid":"","participantList":["fixture"]}}}"#;
+    let ack = br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerStartSignalingSession","messageId":40,"wasSuccessful":true,"message":{"value":22}}"#;
+    // Test the direct record and batch paths traced in docs/DVC-FRAMING.md.
+    let batch = [
+        br#"{"contentType":"app/piebatch","messages":["#.as_slice(),
+        acquire,
+        b",",
+        begin,
+        b"]}",
+    ]
+    .concat();
+    endpoint.receive(CHANNEL, &batch)?;
+    for _ in 0..2 {
         assert!(matches!(
             worker.try_recv()?,
             Control::Lifecycle(Event::Handler { instance_id: 2, .. })
         ));
     }
     // Synthetic acknowledgment. Its opaque value is independent of call ID 5.
-    endpoint.receive(CHANNEL, &ack)?;
+    endpoint.receive(CHANNEL, ack)?;
     assert!(worker.try_recv().is_err());
 
     // The viewer supplies an approved stream independently of PIE.
@@ -227,8 +229,8 @@ fn scpie_to_internal_pie_and_separate_voice_echo() -> MediaResult<()> {
     );
     let mut echo = transport(2, 1)?;
     assert_eq!(voice.capture(Duration::ZERO, |_| panic!())?, 0);
-    let start = frame(br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerCallStartAudio","messageId":32,"message":{"args_":{"instanceId":2,"callObjectId":5}}}"#);
-    endpoint.receive(CHANNEL, &start)?;
+    let start = br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerCallStartAudio","messageId":32,"message":{"args_":{"instanceId":2,"callObjectId":5}}}"#;
+    endpoint.receive(CHANNEL, start)?;
     let Control::Audio(command) = worker.try_recv()? else {
         panic!("expected audio command")
     };
@@ -249,8 +251,8 @@ fn scpie_to_internal_pie_and_separate_voice_echo() -> MediaResult<()> {
     assert_eq!((stats.sent, stats.received), (10, 10));
     assert!(endpoint.poll_outbound()?.is_none());
 
-    let leave = frame(br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerLeaveCall","messageId":33,"message":{"args_":{"instanceId":2,"callObjectId":5}}}"#);
-    endpoint.receive(CHANNEL, &leave)?;
+    let leave = br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerLeaveCall","messageId":33,"message":{"args_":{"instanceId":2,"callObjectId":5}}}"#;
+    endpoint.receive(CHANNEL, leave)?;
     let Control::Lifecycle(event) = worker.try_recv()? else {
         panic!("expected lifecycle event")
     };
