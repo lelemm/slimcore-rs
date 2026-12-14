@@ -3,3 +3,7 @@
 mod native;
 #[cfg(windows)]
 pub use native::AvdEndpoint;
+#[cfg(windows)]
+mod worker;
+#[cfg(windows)]
+pub use worker::AvdWorker;

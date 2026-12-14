@@ -5,9 +5,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("Supply the trusted MsTeamsPluginAvd.dll path")?;
     // The operator selects the trusted native binary and its dependencies.
-    let mut endpoint = unsafe { slimcore_windows::AvdEndpoint::load(path) }?;
-    println!("IWTSPlugin initialized and connected, listener {CHANNEL_NAME}");
+    let mut endpoint = unsafe { slimcore_windows::AvdWorker::new(std::fs::canonicalize(path)?) };
     endpoint.open(1)?;
+    println!("IWTSPlugin initialized and connected, listener {CHANNEL_NAME}");
     println!("DVC accepted");
     // Test vector based on REA hello-recv 0x1800168e0, ping-handler 0x18001677c.
     // No session, URLs or service configuration are supplied.
@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 break;
             }
         } else {
-            if endpoint.take_closed().is_some() {
+            if endpoint.take_closed()?.is_some() {
                 return Err("Channel closed before Pong".into());
             }
             std::thread::sleep(std::time::Duration::from_millis(10));

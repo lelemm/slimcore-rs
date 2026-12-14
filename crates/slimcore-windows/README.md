@@ -4,6 +4,18 @@
 
 ## Integração
 
+Para a fábrica do IronRDP, use `AvdWorker`, que implementa `ChannelEndpoint + Send`. Ele mantém o plug-in em uma thread MTA própria e encaminha uma operação por vez. Falhas de inicialização chegam a `open`. O exemplo `avd_smoke` usa esse caminho. Com a feature `ironrdp` de `slimcore-core`, uma fábrica por abertura pode ser registrada assim, dado um `PathBuf` absoluto para a DLL confiável.
+
+```rust
+let client = slimcore_core::ironrdp::register(client, move || unsafe {
+    slimcore_windows::AvdWorker::new(trusted_dll.clone())
+});
+```
+
+Chame `slimcore_core::ironrdp::poll::<AvdWorker>` periodicamente no loop da sessão para enviar respostas assíncronas. O contrato básico `ChannelEndpoint` expõe o fechamento recebido do peer. Para encaminhar também pedidos de fechamento originados pelo plug-in, o chamador precisa acessar `take_closed` diretamente ou expor esse evento no transporte.
+
+Para uso direto de `AvdEndpoint` sem o proxy, siga o ciclo abaixo.
+
 - Use uma thread COM MTA para carregar, chamar e descartar o endpoint. A fábrica deve devolver um plug-in que registra `com.microsoft.rdc.dvc.cpc.1` durante `Initialize`. O módulo permanece carregado até a saída do processo para preservar o código dos callbacks nativos.
 - Encaminhe cada abertura a `open` e cada mensagem remontada pelo DVC a `receive`. Ambos podem provocar escritas. Drene `poll_outbound` até `None`, inclusive em intervalos ociosos. Encaminhe as mensagens completas ao canal indicado. Cada abertura tem uma fila FIFO própria. O adaptador limita a fila a 16 MiB ou 4096 mensagens e devolve `E_OUTOFMEMORY` quando cheia.
 - Use `close` ao receber fechamento do peer. Se o plug-in chamar `Close`, escritas posteriores falham imediatamente. O polling entrega escritas pendentes e chama `OnClose` na thread proprietária. Drene `take_closed` para encaminhar os fechamentos locais ao peer antes de reutilizar IDs. Chame `shutdown` para verificar os HRESULTs da finalização.
