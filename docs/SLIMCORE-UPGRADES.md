@@ -53,6 +53,12 @@ of `args_`, then to the field readers. These are image virtual addresses.
 
 The four call methods also read instanceId via 0x1801987e4. Compare the
 shared cache reader at 0x18018b940 when updating. The Rust decoder accepts
-a subset of these fields. The fixtures assume JSON objects under args_.
+a subset of these fields. For calls, follow 0x1801d2e44 to 0x1809bb834. The reader looks up
+messageId, messageName, isInvokable and message via the string views at
+0x181032ab8, 0x181032aa8, 0x181032ad8 and 0x181032ae8. For device selection,
+0x1801cc29c calls the event reader 0x1809bb57c which tests isEvent and
+extracts message. Both branches then read args_ from the body. Exercise
+these paths with pie::audio_request. The flat audio_command form is retained
+for older local fixtures only.
 Live framing, signedness, defaults, result correlation, and order across the
 DVC are unverified. Do not enable endpoint readiness based on these fixtures.

@@ -39,6 +39,8 @@ pub enum Error {
     Sync,
     #[error("malformed PIE batch")]
     Batch(#[from] serde_json::Error),
+    #[error("invalid PIE audio envelope")]
+    Envelope,
     #[error("malformed PIE audio command")]
     Audio(#[source] serde_json::Error),
 }
@@ -135,19 +137,91 @@ pub struct AudioTransition {
     pub negotiation_tag: Option<String>,
 }
 
-/// Ignore unrelated methods. Invalid known commands never produce a device action.
-/// IDs use the nonnegative subset of the two observed 32-bit fields.
-pub fn audio_command(record: &[u8]) -> Result<Option<AudioCommand>, Error> {
+/// A full request carries its arguments under message.args_.
+/// Retain messageId for correlation without inventing a reply.
+pub struct AudioRequest {
+    pub message_id: Option<u32>,
+    pub command: AudioCommand,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Request<'a> {
+    #[serde(rename = "contentType")]
+    _content_type: &'a str,
+    message_name: &'a str,
+    message_id: Option<u32>,
+    #[serde(default)]
+    is_event: bool,
+    #[serde(default)]
+    is_id_request: bool,
+    #[serde(borrow)]
+    message: Option<&'a RawValue>,
+    #[serde(borrow)]
+    #[serde(rename = "args_")]
+    args_: Option<&'a RawValue>,
+}
+
+/// Decode engine records only. A local flat fixture cannot override an
+/// enveloped message. An ID query must never become a device action.
+pub fn audio_request(record: &[u8]) -> Result<Option<AudioRequest>, Error> {
     let header = header(record)?;
-    match header.name {
-        b"SlimCorePIE.EngineSelectAudioDevices"
-        | b"SlimCorePIE.CallHandlerCallStartAudio"
+    let device = match header.name {
+        b"SlimCorePIE.EngineSelectAudioDevices" => true,
+        b"SlimCorePIE.CallHandlerCallStartAudio"
         | b"SlimCorePIE.CallHandlerCallStopAudio"
         | b"SlimCorePIE.CallHandlerCallMute"
-        | b"SlimCorePIE.CallHandlerCallMuteSpeaker" => serde_json::from_slice(record)
-            .map(Some)
-            .map_err(Error::Audio),
-        _ => Ok(None),
+        | b"SlimCorePIE.CallHandlerCallMuteSpeaker" => false,
+        _ => return Ok(None),
+    };
+    let request: Request = serde_json::from_slice(record).map_err(Error::Audio)?;
+    if request.is_id_request {
+        return Ok(None);
+    }
+    let Some(message) = request.message else {
+        return Err(Error::Envelope);
+    };
+    if request.args_.is_some()
+        || request.is_event != device
+        || (!device && request.message_id.is_none())
+    {
+        return Err(Error::Envelope);
+    }
+    #[derive(Deserialize)]
+    struct Body<'a> {
+        #[serde(borrow)]
+        args_: &'a RawValue,
+    }
+    let body: Body = serde_json::from_str(message.get()).map_err(Error::Audio)?;
+    // Only the exact method literals matched above can reach this adapter.
+    // Preserve raw argument JSON so duplicate fields still fail deserialization.
+    let flat = format!(
+        r#"{{"messageName":"{}","args_":{}}}"#,
+        request.message_name,
+        body.args_.get()
+    );
+    let command = serde_json::from_str(&flat).map_err(Error::Audio)?;
+    Ok(Some(AudioRequest {
+        message_id: request.message_id,
+        command,
+    }))
+}
+
+/// Also accept the original flat local fixtures. Use audio_request for
+/// externally sourced PIE records where an envelope is required.
+pub fn audio_command(record: &[u8]) -> Result<Option<AudioCommand>, Error> {
+    match audio_request(record) {
+        Ok(request) => Ok(request.map(|r| r.command)),
+        Err(Error::Envelope) => {
+            let request: Request = serde_json::from_slice(record).map_err(Error::Audio)?;
+            if request.message.is_some() || request.message_id.is_some() || request.is_event {
+                return Err(Error::Envelope);
+            }
+            serde_json::from_slice(record)
+                .map(Some)
+                .map_err(Error::Audio)
+        }
+        Err(error) => Err(error),
     }
 }
 

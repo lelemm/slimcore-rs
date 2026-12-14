@@ -429,3 +429,31 @@ fn pie_audio_records_preserve_call_scope_and_device_selection() {
         assert!(audio_command(record.replace("\"instanceId\":7,", "").as_bytes()).is_err());
     }
 }
+
+#[test]
+fn pie_audio_envelope_distinguishes_events_requests_and_id_queries() {
+    use slimcore_core::pie::{AudioCommand, audio_request};
+    let start = r#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerCallStartAudio","messageId":17,"message":{"args_":{"instanceId":1,"callObjectId":2}}}"#;
+    let request = audio_request(start.as_bytes()).unwrap().unwrap();
+    assert_eq!(request.message_id, Some(17));
+    assert!(matches!(request.command, AudioCommand::Start(_)));
+    for replacement in [
+        "",
+        r#""messageId":17,"args_":{},"#,
+        r#""messageId":17,"messageId":18,"#,
+    ] {
+        assert!(
+            audio_request(start.replace(r#""messageId":17,"#, replacement).as_bytes()).is_err()
+        );
+    }
+    let lookup = start.replace(r#""messageId":17"#, r#""isIdRequest":true,"messageId":17"#);
+    assert!(audio_request(lookup.as_bytes()).unwrap().is_none());
+    let event = br#"{"contentType":"app/pie","messageName":"SlimCorePIE.EngineSelectAudioDevices","isEvent":true,"message":{"args_":{"speaker":"out"}}}"#;
+    assert!(matches!(
+        audio_request(event).unwrap().unwrap().command,
+        AudioCommand::SelectDevices {
+            speaker: Some(_),
+            ..
+        }
+    ));
+}
