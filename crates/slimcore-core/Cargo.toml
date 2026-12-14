@@ -10,6 +10,7 @@ publish = false
 voice = ["dep:opus"]
 video = ["dep:openh264", "dep:zune-jpeg"]
 srtp = ["voice", "dep:rtc-srtp"]
+keying = ["srtp", "dep:rtc-dtls", "dep:rtc-shared", "dep:rustls"]
 # The 0.10 DVC factory, close hook and per-ID batch API require Rust 1.94.
 ironrdp = ["dep:ironrdp-core", "dep:ironrdp-dvc", "dep:ironrdp-pdu", "dep:ironrdp-svc"]
 
@@ -18,6 +19,9 @@ openh264 = { version = "0.9.10", optional = true }
 zune-jpeg = { version = "0.5.15", optional = true }
 opus = { version = "0.4", optional = true }
 rtc-srtp = { version = "0.21.4", optional = true }
+rtc-dtls = { version = "0.21.4", optional = true }
+rtc-shared = { version = "0.21.4", default-features = false, optional = true }
+rustls = { version = "0.23.27", default-features = false, features = ["ring", "std"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 thiserror = "2"

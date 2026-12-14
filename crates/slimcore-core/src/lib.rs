@@ -7,6 +7,8 @@ pub mod endpoint;
 pub mod identity;
 #[cfg(feature = "ironrdp")]
 pub mod ironrdp;
+#[cfg(feature = "keying")]
+pub mod keying;
 pub mod media;
 pub mod negotiation;
 pub mod pie;
