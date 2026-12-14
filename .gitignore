@@ -1,6 +1,6 @@
 /target/
 /.wt/
-/.inputs/
+/.inputs
 /.rea/
 /.zword/
 **/target/
@@ -33,3 +33,6 @@
 *.p12
 *.jks
 *.keystore
+*.rdp
+*.rdg
+*.dmp
