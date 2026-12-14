@@ -29,6 +29,16 @@ impl RtpTransport<SrtpProtection> {
         local: SrtpKey<'_>,
         remote: SrtpKey<'_>,
     ) -> MediaResult<Self> {
+        Self::new(config, SrtpProtection::new(config, local, remote)?)
+    }
+}
+
+impl SrtpProtection {
+    pub(crate) fn new(
+        config: RtpConfig,
+        local: SrtpKey<'_>,
+        remote: SrtpKey<'_>,
+    ) -> MediaResult<Self> {
         if local.key == remote.key {
             return Err("expected distinct SRTP direction keys".into());
         }
@@ -43,14 +53,11 @@ impl RtpTransport<SrtpProtection> {
                 provider.crypto(),
             )
         };
-        Self::new(
-            config,
-            SrtpProtection {
-                outbound: context(local)?,
-                inbound: context(remote)?,
-                remote_ssrc: config.remote_ssrc,
-            },
-        )
+        Ok(Self {
+            outbound: context(local)?,
+            inbound: context(remote)?,
+            remote_ssrc: config.remote_ssrc,
+        })
     }
 }
 

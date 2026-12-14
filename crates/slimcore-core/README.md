@@ -72,9 +72,21 @@ bounds the RGBA allocation after OpenH264 has processed the access unit.
 
 Run `cargo test --locked -p slimcore-core --features video video::` for
 synthetic round trips. See the Arch and Android READMEs for local camera
-checks. The preset does not establish Teams compatibility. Negotiation,
-packetization, loss recovery, rotation and screen presentation remain with
-the application.
+checks. The preset does not establish Teams compatibility. The application owns negotiation, loss recovery, rotation and screen presentation.
+
+With `video` and `srtp`, `video::network::VideoTransport` carries one
+ordered H.264 stream per direction using a 90 kHz clock, fixed RTP headers,
+single NAL units and FU-A fragments. Use separate negotiated keys and SSRCs
+for each stream. Send each emitted datagram individually. The receiver
+accepts up to 1200 bytes per datagram and discards incomplete pictures
+on sequence gaps. It expects ordered delivery, with no retransmission or
+jitter buffer. Timestamps are relative to the first received picture.
+Synchronizing separate audio and video clocks still requires a common
+presentation timeline. Test two endpoints with synthetic images on localhost:
+
+```sh
+cargo test --locked -p slimcore-core --features video,srtp --test video_session
+```
 
 ## Control and protected audio
 

@@ -1,7 +1,10 @@
 //! Synchronous video on a media worker. One ordered Baseline H.264 Annex B
 //! access unit per packet, with no B frames or application-side frame queue.
-//! Create a fresh pair for each stream. Transport, fragmentation, loss recovery,
+//! Create a fresh pair for each stream. Loss recovery,
 //! orientation and presentation belong to the caller.
+
+#[cfg(feature = "srtp")]
+pub mod network;
 
 use crate::media::{Camera, MediaResult, PixelFormat, VideoFormat, VideoFrame};
 use openh264::{
