@@ -213,6 +213,12 @@ impl SrtpKeys {
 /// Establish fresh client and server keys over ephemeral localhost UDP sockets.
 /// The pair exchanges public certificates in process before the handshake.
 pub fn localhost_pair() -> MediaResult<(SrtpKeys, SrtpKeys)> {
+    let ((_, a), (_, b)) = localhost_sockets()?;
+    Ok((a, b))
+}
+
+/// Retain the negotiated UDP endpoints for subsequent SRTP traffic.
+pub fn localhost_sockets() -> MediaResult<((UdpSocket, SrtpKeys), (UdpSocket, SrtpKeys))> {
     let a = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
     let b = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
     a.connect(b.local_addr()?)?;
@@ -222,14 +228,15 @@ pub fn localhost_pair() -> MediaResult<(SrtpKeys, SrtpKeys)> {
     let client_der = client.certificate_der().to_vec();
     let server_der = server.certificate_der().to_vec();
     let deadline = Instant::now() + Duration::from_secs(5);
-    std::thread::scope(|scope| {
+    let (client_keys, server_keys) = std::thread::scope(|scope| -> MediaResult<_> {
         let worker = std::thread::Builder::new().spawn_scoped(scope, || {
             server.negotiate(Role::Server, &b, "localhost", &client_der, deadline)
         })?;
         let local = client.negotiate(Role::Client, &a, "localhost", &server_der, deadline);
         let remote = worker.join().map_err(|_| "DTLS server worker failed")?;
         Ok((local?, remote?))
-    })
+    })?;
+    Ok(((a, client_keys), (b, server_keys)))
 }
 
 #[cfg(test)]

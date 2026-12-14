@@ -1,11 +1,13 @@
 #![cfg(feature = "srtp")]
 use slimcore_core::{
+    codecs::{Offer, select_audio},
+    connectivity::MediaRoute,
     media::{AudioFormat, MediaResult, Microphone, Speaker},
     negotiation::Negotiation,
     pie::{CallKey, audio_request},
     voice::{
         FRAME, MONO,
-        network::{RtpConfig, RtpTransport, SrtpKey},
+        network::{MAX_DATAGRAM, RtpConfig, RtpTransport, SrtpKey},
         session::VoiceSession,
     },
 };
@@ -38,27 +40,29 @@ impl Speaker for Meter {
     }
 }
 
-fn peer(local: u8, remote: u8, meter: Rc<Cell<usize>>) -> MediaResult<VoiceSession> {
-    let config = RtpConfig {
+fn peer(
+    local: u8,
+    remote: u8,
+    meter: Rc<Cell<usize>>,
+    outbound: SrtpKey<'_>,
+    inbound: SrtpKey<'_>,
+) -> MediaResult<VoiceSession> {
+    let offer = Offer {
         payload_type: 111,
+        encoding: "opus",
+        clock_rate: 48000,
+        channels: 2,
+        fmtp: "",
+        ptime_ms: Some(10),
+    };
+    let config = RtpConfig {
+        payload_type: select_audio(&[offer])?,
         local_ssrc: local.into(),
         remote_ssrc: remote.into(),
         sequence: 12,
         timestamp: 300,
     };
-    let a = [local; 16];
-    let b = [remote; 16];
-    let transport = RtpTransport::aes128_gcm(
-        config,
-        SrtpKey {
-            key: &a,
-            salt: &[0; 12],
-        },
-        SrtpKey {
-            key: &b,
-            salt: &[0; 12],
-        },
-    )?;
+    let transport = RtpTransport::aes128_gcm(config, outbound, inbound)?;
     Ok(VoiceSession::new(
         CallKey {
             instance_id: 1,
@@ -74,14 +78,45 @@ fn peer(local: u8, remote: u8, meter: Rc<Cell<usize>>) -> MediaResult<VoiceSessi
 fn pie_start_to_duplex_srtp_and_scoped_leave() -> MediaResult<()> {
     let left = Rc::new(Cell::new(0));
     let right = Rc::new(Cell::new(0));
-    let mut a = peer(1, 2, left.clone())?;
-    let mut b = peer(2, 1, right.clone())?;
+    #[cfg(feature = "keying")]
+    let ((sa, a_keys), (sb, b_keys)) = slimcore_core::keying::localhost_sockets()?;
+    #[cfg(feature = "keying")]
+    let (mut route_a, mut route_b) = (
+        MediaRoute::from_connected(sa, MAX_DATAGRAM)?,
+        MediaRoute::from_connected(sb, MAX_DATAGRAM)?,
+    );
+    #[cfg(feature = "keying")]
+    let keys = (
+        a_keys.local(),
+        a_keys.remote(),
+        b_keys.local(),
+        b_keys.remote(),
+    );
+    #[cfg(not(feature = "keying"))]
+    let keys = {
+        let synthetic = |key| SrtpKey {
+            key,
+            salt: &[0; 12],
+        };
+        (
+            synthetic(&[1; 16]),
+            synthetic(&[2; 16]),
+            synthetic(&[2; 16]),
+            synthetic(&[1; 16]),
+        )
+    };
+    let mut a = peer(1, 2, left.clone(), keys.0, keys.1)?;
+    let mut b = peer(2, 1, right.clone(), keys.2, keys.3)?;
+    #[cfg(not(feature = "keying"))]
+    let (mut route_a, mut route_b) = MediaRoute::pair(MAX_DATAGRAM)?;
     let start=audio_request(br#"{"contentType":"app/pie","messageName":"SlimCorePIE.CallHandlerCallStartAudio","messageId":8,"message":{"args_":{"instanceId":1,"callObjectId":5}}}"#)?.unwrap();
     assert!(a.apply(&start.command)? && b.apply(&start.command)?);
     for tick in 0..15 {
         let now = Duration::from_millis(10 * tick);
-        a.capture(Duration::ZERO, |data| b.receive(&data, now))?;
-        b.capture(Duration::ZERO, |data| a.receive(&data, now))?;
+        a.capture(Duration::ZERO, |data| Ok(route_a.send(&data)?))?;
+        b.capture(Duration::ZERO, |data| Ok(route_b.send(&data)?))?;
+        deliver(&mut route_a, &mut a, now)?;
+        deliver(&mut route_b, &mut b, now)?;
         a.play()?;
         b.play()?;
     }
@@ -99,4 +134,17 @@ fn pie_start_to_duplex_srtp_and_scoped_leave() -> MediaResult<()> {
     assert_eq!(a.capture(Duration::ZERO, |_| panic!())?, 0);
     assert!(!a.apply(&start.command)?);
     Ok(())
+}
+
+fn deliver(route: &mut MediaRoute, session: &mut VoiceSession, now: Duration) -> MediaResult<()> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(data) = route.receive()? {
+            return session.receive(data, now);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err("local media timeout".into());
+        }
+        std::thread::yield_now();
+    }
 }

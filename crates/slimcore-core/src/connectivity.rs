@@ -26,6 +26,22 @@ impl MediaRoute {
     /// Bind a numeric local address (port zero requests an ephemeral port).
     /// Use the media profile's maximum wire length, including protection.
     pub fn bind(local: SocketAddr, max_datagram: usize) -> io::Result<Self> {
+        Self::from_socket(UdpSocket::bind(local)?, max_datagram, None)
+    }
+
+    /// Reuse a dedicated connected socket after key negotiation. The caller
+    /// approves its current peer and relinquishes all other socket handles.
+    pub fn from_connected(socket: UdpSocket, max_datagram: usize) -> io::Result<Self> {
+        let peer = socket.peer_addr()?;
+        Self::validate_peer(socket.local_addr()?, peer)?;
+        Self::from_socket(socket, max_datagram, Some(peer))
+    }
+
+    fn from_socket(
+        socket: UdpSocket,
+        max_datagram: usize,
+        peer: Option<SocketAddr>,
+    ) -> io::Result<Self> {
         // Fixed RTP header through maximum UDP payload on IPv4.
         if !(12..=65_507).contains(&max_datagram) {
             return Err(io::Error::new(
@@ -33,10 +49,12 @@ impl MediaRoute {
                 "invalid RTP size limit",
             ));
         }
-        let socket = UdpSocket::bind(local)?;
         socket.set_nonblocking(true)?;
         Ok(Self {
-            state: State::Bound(socket),
+            state: match peer {
+                Some(addr) => State::Active(socket, addr),
+                None => State::Bound(socket),
+            },
             // One extra byte detects datagrams truncated by recv_from.
             buffer: vec![0; max_datagram + 1].into_boxed_slice(),
         })
@@ -59,13 +77,7 @@ impl MediaRoute {
         }
     }
 
-    /// Pin the destination and inbound source to the peer approved by the
-    /// application. A socket-level connection error closes the route.
-    pub fn connect(&mut self, approved_peer: SocketAddr) -> io::Result<()> {
-        let local = self.local_addr()?;
-        if matches!(self.state, State::Active(..)) {
-            return Err(ErrorKind::AlreadyExists.into());
-        }
+    fn validate_peer(local: SocketAddr, approved_peer: SocketAddr) -> io::Result<()> {
         let ip = approved_peer.ip().to_canonical();
         if approved_peer.port() == 0
             || ip.is_unspecified()
@@ -79,6 +91,17 @@ impl MediaRoute {
                 "invalid media peer",
             ));
         }
+        Ok(())
+    }
+
+    /// Pin the destination and inbound source to the peer approved by the
+    /// application. A socket-level connection error closes the route.
+    pub fn connect(&mut self, approved_peer: SocketAddr) -> io::Result<()> {
+        let local = self.local_addr()?;
+        if matches!(self.state, State::Active(..)) {
+            return Err(ErrorKind::AlreadyExists.into());
+        }
+        Self::validate_peer(local, approved_peer)?;
         let State::Bound(socket) = std::mem::replace(&mut self.state, State::Closed) else {
             unreachable!()
         };
