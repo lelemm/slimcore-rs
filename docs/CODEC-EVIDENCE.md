@@ -1,10 +1,28 @@
 # Codec evidence for the Windows VDI endpoint
 
-**No live media selection was observed.** H.264 Constrained Baseline plus
-Opus is a reasonable experiment. There is no verified minimum codec set,
-guarantee of fallback, or evidence of inevitable refusal. Keep camera,
-voice and content results separate for each direction of a 1:1 call and
-a meeting. No service decision for an H.264-only offer is known.
+## Optimized Windows reference
+
+Teams reported AVD SlimCore media optimization in the official Windows
+App. These are aggregate observations transcribed from Call Health panels.
+The call type and exact client builds are unconfirmed. The binary versions
+below apply only to static analysis. No Rust endpoint participated.
+
+| Stream | Sent | Received |
+| --- | --- | --- |
+| Audio | SATINFullband | SATIN in the later sample |
+| Camera | H.264 hardware, 960 × 540 at 28.14 fps | Unknown, no incoming bitrate shown above zero |
+| Screen sharing | AV1 software, 1876 × 1006 at 3.39 fps | H.264 hardware, 914 × 878 at 1 fps |
+
+Both audio samples reported only one sent packet. Treat SATINFullband as
+the displayed outbound codec pending a sustained speech sample. The first
+receive sample was unknown and the later one counted 383 packets. The
+screen receive panel counted 432 packets despite showing 0 Mbps.
+
+The local Opus and H.264 test profile cannot reproduce all these codec
+choices. The panels do not identify H.264 profile, UC/SVC framing, RTP
+payload types, or the set of alternatives offered. A restricted offer
+still needs separate testing for 1:1 calls, meetings and screen sharing.
+No mandatory codec set, fallback policy or service refusal is established.
 
 ## Scope and confidence
 
