@@ -1,13 +1,20 @@
 //! Local presentation of one decoded video stream per surface. The viewer
 //! owns the texture and polls once per paint. No pixels go over control links.
 
-use crate::video::DisplayFrame;
 use std::{
     sync::{Arc, Mutex, TryLockError, Weak},
     time::{Duration, Instant},
 };
 
 const MAX_BYTES: usize = 1920 * 1080 * 4;
+
+/// Tightly packed RGBA8, top row first, in source orientation.
+pub struct DisplayFrame {
+    pub timestamp: Duration,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
 
 /// Apply immediately on the render thread. A frame replaces the entire
 /// texture, including any previous dimensions. Clear releases the texture.

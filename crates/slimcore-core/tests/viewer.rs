@@ -1,7 +1,7 @@
-#![cfg(feature = "video")]
+#![cfg(feature = "viewer")]
 
 use slimcore_core::{
-    video::DisplayFrame,
+    viewer::DisplayFrame,
     viewer::{Presentation, Viewer},
 };
 use std::{
@@ -161,6 +161,7 @@ fn malformed_or_oversized_frames_leave_the_slot_intact() {
 }
 
 #[test]
+#[cfg(feature = "video")]
 fn decoded_portrait_reaches_the_surface_as_opaque_rgba() -> slimcore_core::media::MediaResult<()> {
     use slimcore_core::{
         media::{PixelFormat, VideoFormat, VideoFrame},

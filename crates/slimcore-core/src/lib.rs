@@ -17,7 +17,7 @@ pub mod signaling;
 pub mod transport;
 #[cfg(feature = "video")]
 pub mod video;
-#[cfg(feature = "video")]
+#[cfg(feature = "viewer")]
 pub mod viewer;
 #[cfg(feature = "voice")]
 pub mod voice;

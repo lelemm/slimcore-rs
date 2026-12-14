@@ -32,6 +32,22 @@ identity, replacement is silent and failures stay local. Poll at
 input or poll. The default is 59 seconds, with a local cap of 300 seconds
 and up to 59 extra seconds for late optimization. Engine drop must not block.
 
+## Viewer without codecs
+
+Use `default-features = false, features = ["viewer"]` to accept
+`viewer::DisplayFrame` from an external source. This adds no dependencies
+to the base crate. The `video` feature enables `viewer` and re-exports
+the same type as `video::DisplayFrame`. Cargo unifies features, so inspect
+the final application graph if another dependency enables codecs.
+
+Inspect each profile and its declared package licenses with the locked tree.
+
+```sh
+for feature in viewer video voice srtp keying; do
+    cargo tree --locked -p slimcore-core --no-default-features --features "$feature" -e normal --format '{p} {l}'
+done
+```
+
 ## Portable voice processing
 
 Enable `voice` to build the Opus path with CMake and Ninja. On a media

@@ -43,13 +43,7 @@ pub struct Packet {
     pub bytes: Vec<u8>,
 }
 
-/// Tightly packed RGBA8, top row first, in source orientation.
-pub struct DisplayFrame {
-    pub timestamp: Duration,
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
+pub use crate::viewer::DisplayFrame;
 
 pub struct Uplink {
     encoder: Encoder,
