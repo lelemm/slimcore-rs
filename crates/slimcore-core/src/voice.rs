@@ -2,6 +2,7 @@
 //! The sequence is a local, extended 10 ms frame index. Transport framing,
 //! negotiation and authentication belong to the caller.
 pub mod call;
+pub mod network;
 use crate::media::{AudioFormat, MediaResult, Microphone, Speaker};
 use opus::{Application, Channels, Decoder, Encoder};
 use std::{collections::BTreeMap, time::Duration};
