@@ -11,6 +11,7 @@ voice = ["dep:opus"]
 viewer = []
 video = ["viewer", "dep:openh264", "dep:zune-jpeg"]
 srtp = ["voice", "dep:rtc-srtp"]
+fixture = ["srtp"]
 keying = ["srtp", "dep:rtc-dtls", "dep:rtc-shared", "dep:rustls"]
 # The 0.10 DVC factory, close hook and per-ID batch API require Rust 1.94.
 ironrdp = ["dep:ironrdp-core", "dep:ironrdp-dvc", "dep:ironrdp-pdu", "dep:ironrdp-svc"]

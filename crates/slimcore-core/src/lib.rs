@@ -4,6 +4,8 @@ pub mod codecs;
 pub mod connectivity;
 pub mod dispatch;
 pub mod endpoint;
+#[cfg(feature = "fixture")]
+pub mod fixture;
 pub mod identity;
 #[cfg(feature = "ironrdp")]
 pub mod ironrdp;
