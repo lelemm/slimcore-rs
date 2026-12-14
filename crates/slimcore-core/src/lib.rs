@@ -3,6 +3,7 @@ pub mod endpoint;
 #[cfg(feature = "ironrdp")]
 pub mod ironrdp;
 pub mod media;
+pub mod negotiation;
 pub mod pie;
 pub mod protocol;
 pub mod transport;
