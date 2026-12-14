@@ -136,7 +136,14 @@ fn malformed_or_oversized_frames_leave_the_slot_intact() {
     let mut viewer = Viewer::new(Arc::new(|| {}));
     let sink = viewer.start(1).unwrap();
     assert!(sink.publish(frame(1)));
-    for (width, height) in [(0, 32), (32, 32), (1081, 1081), (u32::MAX, u32::MAX)] {
+    for (width, height) in [
+        (0, 32),
+        (8, 64),
+        (64, 8),
+        (32, 32),
+        (1081, 1081),
+        (u32::MAX, u32::MAX),
+    ] {
         assert!(!sink.publish(DisplayFrame {
             width,
             height,
@@ -184,7 +191,9 @@ fn decoded_portrait_reaches_the_surface_as_opaque_rgba() -> slimcore_core::media
     assert!(
         image
             .rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|p| p[0] > 190 && p[1] < 40 && p[2] < 40 && p[3] == 255)
     );
     Ok(())
