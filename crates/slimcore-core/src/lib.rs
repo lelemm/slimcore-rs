@@ -1,5 +1,6 @@
 //! Shared SlimCore endpoint contracts and protocol.
 pub mod avsync;
+pub mod codecs;
 pub mod connectivity;
 pub mod endpoint;
 pub mod identity;
