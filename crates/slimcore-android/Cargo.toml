@@ -1,0 +1,9 @@
+[package]
+name = "slimcore-android"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+slimcore-core.workspace = true

@@ -1,0 +1,15 @@
+[workspace]
+members = [
+    "crates/slimcore-core",
+    "crates/slimcore-arch",
+    "crates/slimcore-android",
+    "crates/slimcore-windows",
+]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.85"
+
+[workspace.dependencies]
+slimcore-core = { path = "crates/slimcore-core" }
