@@ -1,25 +1,28 @@
-# SlimCore para IronRDP
+# SlimCore for IronRDP
 
-Workspace Rust para o endpoint SlimCore AVD. O canal do IronRDP é `com.microsoft.rdc.dvc.cpc.1`.
+A Rust workspace for the SlimCore AVD endpoint. The IronRDP dynamic virtual
+channel (DVC) is `com.microsoft.rdc.dvc.cpc.1`.
 
-| Crate | Implementação atual |
+| Crate | Current implementation |
 | --- | --- |
-| [slimcore-core](crates/slimcore-core) | Controle por abertura do DVC, codec SCPie, correlação do handshake e integração com IronRDP. O motor portátil depois do handshake ainda precisa ser implementado. |
-| [slimcore-arch](crates/slimcore-arch) | Backends PipeWire de saída, microfone e câmera. Teste simultâneo com dispositivos reais. |
-| [slimcore-android](crates/slimcore-android) | Backends JNI/Kotlin de saída, microfone e Camera2. Teste no emulador com bloqueio e concessão de permissões. |
-| [slimcore-windows](crates/slimcore-windows) | Adaptador IWTS para o plug-in AVD original e proxy para a thread COM. Registrou o DVC e obteve Pong do plug-in real numa VM Windows. |
+| [slimcore-core](crates/slimcore-core) | Per-channel lifecycle, SCPie codec, handshake correlation, and IronRDP integration. The portable media engine is still pending. |
+| [slimcore-arch](crates/slimcore-arch) | PipeWire backends for speaker output, microphone, and camera. All three streams were tested concurrently on physical devices. |
+| [slimcore-android](crates/slimcore-android) | JNI/Kotlin backends for speaker output, microphone, and Camera2. Tested in an emulator with permissions denied and granted. |
+| [slimcore-windows](crates/slimcore-windows) | IWTS adapter for the original AVD plug-in and a proxy for its COM thread. In a Windows VM, the plug-in registered the DVC and replied to a Ping with a Pong. |
 
-O workspace requer Rust 1.94 ou superior. Rode as verificações comuns com:
+The workspace requires Rust 1.94 or later. Run the workspace tests with:
 
 ```sh
 cargo test --workspace --all-features --locked
 ```
 
-Os READMEs de cada crate descrevem os testes que usam dispositivos ou alvos específicos. A chamada Teams SlimCore completa ainda não foi validada.
+The crate READMEs describe device- and platform-specific tests. End-to-end
+validation of a Teams call using SlimCore is still pending.
 
-[Comparar versões do SlimCore e atualizar a implementação](docs/SLIMCORE-UPGRADES.md)
+[Compare SlimCore versions and update the implementation](docs/SLIMCORE-UPGRADES.md)
 
-## Licença
+## License
 
-O código deste repositório está sob a [licença MIT](LICENSE). O plug-in e os
-componentes SlimCore originais da Microsoft seguem suas próprias licenças.
+This repository's code is available under the [MIT license](LICENSE).
+Microsoft's original AVD plug-in and SlimCore components are covered by their
+own licenses.
