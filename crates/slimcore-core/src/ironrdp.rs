@@ -9,7 +9,7 @@ use crate::transport::{CHANNEL_NAME, ChannelEndpoint};
 use ironrdp_core::{AsAny, Encode, EncodeResult, WriteCursor, ensure_size};
 use ironrdp_dvc::{
     DrdynvcClient, DvcClientProcessor, DvcEncode, DvcMessage, DvcMessageBatch, DvcProcessor,
-    encode_dvc_messages,
+    encode_dvc_messages, pdu::SoftSyncTunnelType,
 };
 use ironrdp_pdu::{PduResult, encode_err, pdu_other_err};
 use ironrdp_svc::ChannelFlags;
@@ -43,6 +43,33 @@ where
     let encoded = encode_dvc_messages(channel_id, messages, ChannelFlags::empty())
         .map_err(|e| encode_err!(e))?;
     DvcMessageBatch::try_new(channel_id, encoded).map(Some)
+}
+
+/// Poll a local close after draining [poll]. The returned route belongs to the
+/// closed channel, so use it to send the batch immediately on that transport.
+pub fn poll_close<E>(
+    client: &mut DrdynvcClient,
+    channel_id: u32,
+) -> PduResult<Option<(DvcMessageBatch, Option<SoftSyncTunnelType>)>>
+where
+    E: ChannelEndpoint + Send + 'static,
+    E::Error: Send + Sync + 'static,
+{
+    let Some(mut channel) = client.get_dvc_by_channel_id_mut::<Processor<E>>(channel_id) else {
+        return Ok(None);
+    };
+    let Some(closed_id) = channel
+        .processor_mut()
+        .0
+        .poll_close()
+        .map_err(|e| pdu_other_err!("SlimCore local close", source: e))?
+    else {
+        return Ok(None);
+    };
+    if closed_id != channel_id {
+        return Err(pdu_other_err!("incorrectly routed SlimCore close"));
+    }
+    Ok(client.close_channel_batch(channel_id))
 }
 
 struct Processor<E>(E);

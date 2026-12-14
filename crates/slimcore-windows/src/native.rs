@@ -390,6 +390,10 @@ impl ChannelEndpoint for AvdEndpoint {
             self.close(id)?;
         }
     }
+    fn poll_close(&mut self) -> Result<Option<u32>> {
+        Ok(self.take_closed())
+    }
+
     fn close(&mut self, id: u32) -> Result<()> {
         let conn = self
             .channels

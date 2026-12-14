@@ -122,6 +122,10 @@ impl ChannelEndpoint for AvdWorker {
     fn poll_outbound(&mut self) -> Result<Option<OutboundMessage>> {
         self.call(|e| e.poll_outbound())
     }
+    fn poll_close(&mut self) -> Result<Option<u32>> {
+        self.take_closed()
+    }
+
     fn close(&mut self, id: u32) -> Result<()> {
         self.call(move |e| e.close(id))
     }

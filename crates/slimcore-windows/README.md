@@ -12,7 +12,7 @@ let client = slimcore_core::ironrdp::register(client, move || unsafe {
 });
 ```
 
-Chame `slimcore_core::ironrdp::poll::<AvdWorker>` periodicamente no loop da sessão para enviar respostas assíncronas. O contrato básico `ChannelEndpoint` expõe o fechamento recebido do peer. Para encaminhar também pedidos de fechamento originados pelo plug-in, o chamador precisa acessar `take_closed` diretamente ou expor esse evento no transporte.
+No loop da sessão, drene `slimcore_core::ironrdp::poll::<AvdWorker>` para enviar as respostas assíncronas e então chame `slimcore_core::ironrdp::poll_close::<AvdWorker>`. Envie a resposta de fechamento na rota indicada pelo retorno, inclusive quando o canal estiver num túnel multitransporte.
 
 Para uso direto de `AvdEndpoint` sem o proxy, siga o ciclo abaixo.
 

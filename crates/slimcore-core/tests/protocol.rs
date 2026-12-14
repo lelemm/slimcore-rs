@@ -232,7 +232,7 @@ mod dvc {
     };
     use ironrdp_svc::{SvcMessage, SvcProcessor};
     use slimcore_core::{
-        ironrdp::{poll, register},
+        ironrdp::{poll, poll_close, register},
         transport::CHANNEL_NAME,
     };
 
@@ -270,6 +270,50 @@ mod dvc {
             });
         }
         out
+    }
+
+    #[derive(Default)]
+    struct LocalClose(Option<u32>);
+
+    impl ChannelEndpoint for LocalClose {
+        type Error = std::convert::Infallible;
+
+        fn open(&mut self, _: u32) -> Result<(), Self::Error> {
+            Ok(())
+        }
+        fn receive(&mut self, id: u32, _: &[u8]) -> Result<(), Self::Error> {
+            self.0 = Some(id);
+            Ok(())
+        }
+        fn poll_outbound(
+            &mut self,
+        ) -> Result<Option<slimcore_core::transport::OutboundMessage>, Self::Error> {
+            Ok(None)
+        }
+        fn poll_close(&mut self) -> Result<Option<u32>, Self::Error> {
+            Ok(self.0.take())
+        }
+        fn close(&mut self, _: u32) -> Result<(), Self::Error> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn local_close_becomes_a_drdynvc_close_on_its_route() {
+        let mut client = register(DrdynvcClient::new(), LocalClose::default);
+        open(&mut client, 11);
+        assert!(poll_close::<LocalClose>(&mut client, 11).unwrap().is_none());
+        assert!(data(&mut client, 11, b"request native close").is_empty());
+        let (batch, tunnel) = poll_close::<LocalClose>(&mut client, 11).unwrap().unwrap();
+        assert!(tunnel.is_none());
+        assert_eq!(batch.channel_id(), 11);
+        assert_eq!(batch.messages().len(), 1);
+        let encoded = batch.messages()[0].encode_unframed_pdu().unwrap();
+        assert_eq!(
+            decode_pdu::<DrdynvcClientPdu>(&encoded).unwrap(),
+            DrdynvcClientPdu::Close(ClosePdu::new(11))
+        );
+        assert!(poll_close::<LocalClose>(&mut client, 11).unwrap().is_none());
     }
 
     #[test]

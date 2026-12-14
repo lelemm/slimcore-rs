@@ -17,5 +17,10 @@ pub trait ChannelEndpoint {
     fn open(&mut self, channel_id: u32) -> Result<(), Self::Error>;
     fn receive(&mut self, channel_id: u32, payload: &[u8]) -> Result<(), Self::Error>;
     fn poll_outbound(&mut self) -> Result<Option<OutboundMessage>, Self::Error>;
+    /// Once outbound writes are drained, return a channel the endpoint closed locally.
+    fn poll_close(&mut self) -> Result<Option<u32>, Self::Error> {
+        Ok(None)
+    }
+
     fn close(&mut self, channel_id: u32) -> Result<(), Self::Error>;
 }
